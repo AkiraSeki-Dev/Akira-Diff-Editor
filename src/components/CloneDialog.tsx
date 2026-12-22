@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import {
   useAppStore,
@@ -6,6 +6,8 @@ import {
   repoNameFromUrl,
 } from "../store/useAppStore";
 import { git } from "../lib/git";
+
+const BASE_DIR_KEY = "akira:lastBaseDir";
 
 export default function CloneDialog() {
   const open = useAppStore((s) => s.cloneDialogOpen);
@@ -17,33 +19,57 @@ export default function CloneDialog() {
 
   const [url, setUrl] = useState("");
   const [baseDir, setBaseDir] = useState("");
+  const [repoFolder, setRepoFolder] = useState("");
   const [cloning, setCloning] = useState(false);
+
+  // Pre-fill the repo folder name as the URL changes (only if the user
+  // hasn't typed a custom name for this URL).
+  useEffect(() => {
+    if (open) {
+      setUrl("");
+      setRepoFolder("");
+      setBaseDir(localStorage.getItem(BASE_DIR_KEY) ?? "");
+    }
+  }, [open]);
+
+  useEffect(() => {
+    if (!repoFolder && url.trim()) {
+      setRepoFolder(repoNameFromUrl(url.trim()));
+    }
+  }, [url, repoFolder]);
 
   if (!open) return null;
 
   const pickBase = async () => {
-    const dir = await openDialog({ directory: true, multiple: false });
-    if (typeof dir === "string") setBaseDir(dir);
+    try {
+      const dir = await openDialog({ directory: true, multiple: false });
+      if (typeof dir === "string") {
+        setBaseDir(dir);
+        localStorage.setItem(BASE_DIR_KEY, dir);
+      }
+    } catch (e) {
+      showToast(`Could not open folder picker: ${String(e)}`);
+    }
   };
+
+  const dest =
+    baseDir.replace(/[\\/]+$/, "") +
+    (baseDir ? "/" : "") +
+    (repoFolder.trim() || repoNameFromUrl(url.trim() || "repo"));
 
   const doClone = async () => {
     if (!url.trim()) {
       showToast("Enter a repository URL");
       return;
     }
-    const dest = baseDir
-      ? `${baseDir.replace(/[\\/]+$/, "")}/${repoNameFromUrl(url.trim())}`
-      : repoNameFromUrl(url.trim());
     setCloning(true);
-    setBusy(`Cloning ${repoNameFromUrl(url.trim())}…`);
+    setBusy(`Cloning ${baseName(dest)}…`);
     try {
       const cloned = await git.clone(url.trim(), dest);
       const top = await git.open(cloned);
       addRepo({ id: top, name: baseName(top), path: top, cloneUrl: url.trim() });
       selectRepo(top);
       setOpen(false);
-      setUrl("");
-      setBaseDir("");
       showToast(`Cloned ${baseName(top)}`);
     } catch (e) {
       showToast(`Clone failed: ${String(e)}`);
@@ -67,7 +93,7 @@ export default function CloneDialog() {
           onKeyDown={(e) => e.key === "Enter" && doClone()}
         />
         <label className="field-label">
-          Destination folder{" "}
+          Base folder{" "}
           <button className="link-btn" onClick={pickBase}>
             Browse…
           </button>
@@ -75,9 +101,25 @@ export default function CloneDialog() {
         <input
           className="text-input"
           value={baseDir}
-          onChange={(e) => setBaseDir(e.target.value)}
+          onChange={(e) => {
+            setBaseDir(e.target.value);
+            if (e.target.value)
+              localStorage.setItem(BASE_DIR_KEY, e.target.value);
+          }}
           placeholder="Leave empty to clone next to this app"
         />
+        <label className="field-label">Repo folder name</label>
+        <input
+          className="text-input"
+          value={repoFolder}
+          onChange={(e) => setRepoFolder(e.target.value)}
+          placeholder={repoNameFromUrl(url.trim() || "repo")}
+        />
+        {(baseDir || repoFolder) && (
+          <div className="clone-dest">
+            Clones to <code>{dest}</code>
+          </div>
+        )}
         <div className="modal-actions">
           <button
             className="btn btn-ghost"
