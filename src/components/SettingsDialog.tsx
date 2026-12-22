@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useAppStore, type Account } from "../store/useAppStore";
+import Modal from "./Modal";
 import { git } from "../lib/git";
 import {
   DEFAULT_THEME,
@@ -24,9 +25,7 @@ export default function SettingsDialog() {
   if (!open) return null;
 
   return (
-    <div className="modal-backdrop" onClick={close}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-title">Settings</div>
+    <Modal title="Settings" onClose={close}>
         <div className="settings-tabs">
           <button
             className={`tab ${tab === "account" ? "active" : ""}`}
@@ -47,8 +46,7 @@ export default function SettingsDialog() {
             Close
           </button>
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }
 

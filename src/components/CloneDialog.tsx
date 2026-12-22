@@ -6,6 +6,7 @@ import {
   repoNameFromUrl,
 } from "../store/useAppStore";
 import { git } from "../lib/git";
+import Modal from "./Modal";
 
 const BASE_DIR_KEY = "akira:lastBaseDir";
 
@@ -80,9 +81,7 @@ export default function CloneDialog() {
   };
 
   return (
-    <div className="modal-backdrop" onClick={() => !cloning && setOpen(false)}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-title">Clone repository</div>
+    <Modal title="Clone repository" onClose={() => !cloning && setOpen(false)}>
         <label className="field-label">URL</label>
         <input
           className="text-input"
@@ -132,7 +131,6 @@ export default function CloneDialog() {
             {cloning ? "Cloning…" : "Clone"}
           </button>
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }

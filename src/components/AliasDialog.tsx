@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useAppStore } from "../store/useAppStore";
+import Modal from "./Modal";
 
 /**
  * Edit the display-name alias (prefix / suffix) for a repo.
@@ -45,9 +46,7 @@ export default function AliasDialog() {
   };
 
   return (
-    <div className="modal-backdrop" onClick={close}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-title">Display name</div>
+    <Modal title="Display name" onClose={close}>
         <div className="alias-preview-row">
           <span className="alias-part alias-prefix">{prefix}</span>
           <span className="alias-part alias-name">{repo.name}</span>
@@ -99,7 +98,6 @@ export default function AliasDialog() {
             Save
           </button>
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }
