@@ -1,4 +1,4 @@
-import wordmark from "../assets/wordmark.svg";
+import wordmark from "../assets/akira-logo.png";
 import { useAppStore, displayAlias } from "../store/useAppStore";
 
 export default function Sidebar() {

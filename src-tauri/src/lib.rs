@@ -1,10 +1,10 @@
 use serde::Serialize;
 
+// Submodules are filled in as their phase lands. Commands from them are
+// referenced explicitly in `generate_handler!` (no glob re-exports — the
+// `#[tauri::command]` macro's hidden helpers collide with them).
 mod git;
 mod repos;
-
-pub use git::*;
-pub use repos::*;
 
 /// Minimal app metadata, used to verify IPC works end-to-end.
 #[derive(Serialize)]
@@ -14,8 +14,11 @@ pub struct AppInfo {
     pub version: String,
 }
 
+// NOTE: keep this private. A `pub` command fn makes the `#[tauri::command]`
+// macro emit `#[macro_export]` + `pub use` of its hidden helper macros,
+// which rustc 1.100 rejects with E0255 in the crate root.
 #[tauri::command]
-pub fn app_info() -> AppInfo {
+fn app_info() -> AppInfo {
     AppInfo {
         name: "AKIRA Github Desktop",
         version: env!("CARGO_PKG_VERSION").to_string(),
