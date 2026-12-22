@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Repo } from "../store/useAppStore";
 import { useAppStore } from "../store/useAppStore";
-import { git } from "../lib/git";
+import { git, type UpstreamDiff } from "../lib/git";
 import ChangesView from "./ChangesView";
 import HistoryView from "./HistoryView";
 import DiffViewer from "./DiffViewer";
@@ -31,11 +31,23 @@ export default function RepoView({ repo }: { repo: Repo }) {
   const [branchMenuOpen, setBranchMenuOpen] = useState(false);
   const [newBranch, setNewBranch] = useState("");
   const [lastSynced, setLastSynced] = useState<number | null>(null);
+  const [upstreamDiff, setUpstreamDiff] = useState<UpstreamDiff | null>(null);
 
   const refresh = useCallback(async () => {
     try {
-      setStatus(await git.status(repo.path));
+      const st = await git.status(repo.path);
+      setStatus(st);
       setStatusError(null);
+      // If the remote is ahead, work out what a pull would bring in.
+      if (st.behind > 0) {
+        try {
+          setUpstreamDiff(await git.upstreamDiff(repo.path));
+        } catch {
+          setUpstreamDiff(null);
+        }
+      } else {
+        setUpstreamDiff(null);
+      }
     } catch (e) {
       setStatusError(String(e));
     }
@@ -89,28 +101,34 @@ export default function RepoView({ repo }: { repo: Repo }) {
     }
   };
 
-  // `git pull` fetches first, so one call covers "Fetch & pull".
-  const fetchAndPull = async () => {
-    setBusy("Fetching & pulling…");
+  // Fetch only — if new remote commits appear, the button becomes "Pull".
+  const doFetch = async () => {
+    setBusy("Fetching…");
     try {
-      await git.pull(repo.path);
+      await git.fetch(repo.path);
       setLastSynced(Date.now());
-      showToast("Fetched & pulled");
       await refresh();
     } catch (e) {
-      showToast(`Fetch & pull failed: ${String(e)}`);
+      showToast(`Fetch failed: ${String(e)}`);
     } finally {
       setBusy(null);
     }
   };
 
-  const aheadBehind =
-    status && (status.ahead > 0 || status.behind > 0) ? (
-      <span className="sync-label">
-        {status.behind > 0 && `↓${status.behind} `}
-        {status.ahead > 0 && `↑${status.ahead}`}
-      </span>
-    ) : null;
+  const doPull = async () => {
+    setBusy("Pulling…");
+    try {
+      await git.pull(repo.path);
+      setUpstreamDiff(null);
+      setLastSynced(Date.now());
+      showToast("Pulled");
+      await refresh();
+    } catch (e) {
+      showToast(`Pull failed: ${String(e)}`);
+    } finally {
+      setBusy(null);
+    }
+  };
 
   return (
     <div className="repo-view">
@@ -122,7 +140,6 @@ export default function RepoView({ repo }: { repo: Repo }) {
               {status?.branch ?? "…"}
               <span className="branch-caret">▾</span>
             </button>
-            {aheadBehind}
             {branchMenuOpen && (
               <div className="branch-popover">
                 <div className="branch-popover-title">Switch branch</div>
@@ -161,16 +178,26 @@ export default function RepoView({ repo }: { repo: Repo }) {
           <span className="header-divider" />
           <button
             className="sync-fetch"
-            onClick={fetchAndPull}
+            onClick={upstreamDiff ? doPull : doFetch}
             disabled={busy !== null}
             title={
-              lastSynced === null
-                ? "Fetch from origin and pull"
-                : `Fetch from origin and pull (last fetched ${timeAgo(lastSynced)})`
+              upstreamDiff
+                ? `Pull from origin (${upstreamDiff.files} file${
+                    upstreamDiff.files === 1 ? "" : "s"
+                  } changed)`
+                : lastSynced === null
+                  ? "Fetch from origin"
+                  : `Fetch from origin (last fetched ${timeAgo(lastSynced)})`
             }
           >
-            <span className="sync-fetch-icon">⟳</span>
-            <span>Fetch</span>
+            <span className="sync-fetch-icon">{upstreamDiff ? "↓" : "⟳"}</span>
+            <span>{upstreamDiff ? "Pull" : "Fetch"}</span>
+            {upstreamDiff && (
+              <span className="sync-stats">
+                <span className="stat-add">+{upstreamDiff.added}</span>
+                <span className="stat-del">−{upstreamDiff.removed}</span>
+              </span>
+            )}
           </button>
         </div>
 

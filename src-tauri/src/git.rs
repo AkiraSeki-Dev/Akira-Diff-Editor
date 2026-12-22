@@ -594,6 +594,49 @@ pub(crate) fn repo_pull(repo: String) -> Result<String, String> {
 }
 
 #[tauri::command]
+pub(crate) fn repo_fetch(repo: String) -> Result<String, String> {
+    let out = run_git(Some(&repo), &[arg("fetch")])?;
+    Ok(out.trim().to_string())
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct UpstreamDiff {
+    /// Files added or modified on the remote (green +).
+    pub added: u32,
+    /// Files deleted on the remote (red -).
+    pub removed: u32,
+    /// Total files changed on the remote.
+    pub files: u32,
+}
+
+/// What a `git pull` would bring in: file stats between HEAD and the
+/// current branch's upstream.
+#[tauri::command]
+pub(crate) fn repo_upstream_diff(repo: String) -> Result<UpstreamDiff, String> {
+    let upstream = run_git(
+        Some(&repo),
+        &[arg("rev-parse"), arg("--abbrev-ref"), arg("@{upstream}")],
+    )
+    .map_err(|e| format!("no upstream branch ({e})"))?;
+    let upstream = upstream.trim().to_string();
+    let out = run_git(
+        Some(&repo),
+        &[arg("diff"), arg("--name-status"), arg("HEAD"), arg(&upstream)],
+    )?;
+    let (mut added, mut removed, mut files) = (0u32, 0u32, 0u32);
+    for line in out.lines() {
+        files += 1;
+        if line.chars().next() == Some('D') {
+            removed += 1;
+        } else {
+            added += 1;
+        }
+    }
+    Ok(UpstreamDiff { added, removed, files })
+}
+
+#[tauri::command]
 pub(crate) fn repo_log(repo: String, limit: u32) -> Result<Vec<Commit>, String> {
     let pretty = "--pretty=format:%H\x1f%h\x1f%s\x1f%an\x1f%aI".to_string();
     let n = format!("-n {limit}");

@@ -43,6 +43,8 @@ pub fn run() {
             git::repo_commit,
             git::repo_push,
             git::repo_pull,
+            git::repo_fetch,
+            git::repo_upstream_diff,
             git::repo_log,
             git::repo_clone,
             git::repo_file_content,

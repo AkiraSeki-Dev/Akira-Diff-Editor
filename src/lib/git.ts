@@ -27,6 +27,12 @@ export interface DiffLine {
   text: string;
 }
 
+export interface UpstreamDiff {
+  added: number;
+  removed: number;
+  files: number;
+}
+
 export interface Commit {
   hash: string;
   shortHash: string;
@@ -55,6 +61,9 @@ export const git = {
     invoke<string>("repo_commit", { repo, message }),
   push: (repo: string) => invoke<string>("repo_push", { repo }),
   pull: (repo: string) => invoke<string>("repo_pull", { repo }),
+  fetch: (repo: string) => invoke<string>("repo_fetch", { repo }),
+  upstreamDiff: (repo: string) =>
+    invoke<UpstreamDiff>("repo_upstream_diff", { repo }),
   log: (repo: string, limit = 50) => invoke<Commit[]>("repo_log", { repo, limit }),
   clone: (url: string, dest: string) =>
     invoke<string>("repo_clone", { url, dest }),

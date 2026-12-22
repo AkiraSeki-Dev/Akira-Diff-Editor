@@ -265,7 +265,19 @@
 .repo-header-left {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 3px 6px;
+}
+.repo-header-left .branch-chip {
+  border: none;
+  border-radius: 6px;
+}
+.repo-header-left .branch-chip:hover {
+  border: none;
+  background: var(--color-surface-raised);
+  color: var(--color-text-primary);
 }
 .repo-name {
   font-weight: 500;
@@ -450,10 +462,6 @@
 .branch-caret {
   font-size: 9px;
 }
-.sync-label {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-}
 .branch-popover {
   position: absolute;
   top: calc(100% + 6px);
@@ -514,7 +522,7 @@
 
 .header-divider {
   width: 1px;
-  height: 22px;
+  height: 20px;
   background: var(--color-border);
   flex-shrink: 0;
 }
@@ -522,18 +530,17 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
+  border: none;
+  border-radius: 6px;
   background: transparent;
-  padding: 6px 16px;
+  padding: 6px 12px;
   font-size: 13px;
   font-weight: 500;
   color: var(--color-text-primary);
   cursor: pointer;
-  transition: border-color 0.12s ease, background 0.12s ease;
+  transition: background 0.12s ease;
 }
 .sync-fetch:hover {
-  border-color: var(--color-accent);
   background: var(--color-surface-raised);
 }
 .sync-fetch:disabled {
@@ -544,6 +551,20 @@
   font-size: 15px;
   line-height: 1;
   color: var(--color-text-secondary);
+}
+.sync-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.stat-add {
+  color: #3fb950;
+}
+.stat-del {
+  color: #f85149;
 }
 
 /* ---------- File list ---------- */
