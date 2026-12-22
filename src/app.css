@@ -8,6 +8,7 @@
   background: var(--color-base);
 }
 
+
 .app-main {
   flex: 1;
   display: flex;
@@ -258,8 +259,9 @@
   display: flex;
   align-items: center;
   gap: 16px;
-  /* No left padding — the header box should sit flush with the pane below. */
-  padding: 10px 16px 10px 0;
+  /* The box fills the header row from the very top. */
+  padding: 0 16px 0 0;
+  border-top: 1px solid var(--color-border);
   border-bottom: 1px solid var(--color-border);
   background: var(--color-surface);
 }
@@ -267,8 +269,9 @@
 .repo-header-left {
   display: flex;
   align-items: stretch;
-  border: 1px solid var(--color-border);
-  /* Square corners, like the GitHub Desktop header sections. */
+  /* Top edge is the app-wide line; bottom edge is the row's border. */
+  border-left: 1px solid var(--color-border);
+  border-right: 1px solid var(--color-border);
   overflow: hidden;
   /* Full width of the left pane below — flush on both sides. */
   width: 420px;
@@ -875,6 +878,111 @@
 .clone-dest code {
   color: var(--color-text-secondary);
   font-family: var(--font-mono);
+}
+
+/* ---------- Clone dialog ---------- */
+
+.clone-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--color-border);
+  margin-bottom: 14px;
+}
+.clone-tab {
+  flex: 1;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  padding: 8px 0 9px;
+  cursor: pointer;
+  transition: color 0.12s ease, border-color 0.12s ease;
+}
+.clone-tab:hover {
+  color: var(--color-text-primary);
+}
+.clone-tab.active {
+  color: var(--color-text-primary);
+  border-bottom-color: var(--color-accent);
+}
+.clone-filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.clone-filter .text-input {
+  flex: 1;
+}
+.clone-filter-icon {
+  color: var(--color-text-tertiary);
+  font-size: 15px;
+}
+.clone-filter-refresh {
+  font-size: 14px;
+  color: var(--color-text-secondary);
+}
+.gh-section-label {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-text-tertiary);
+  margin-bottom: 6px;
+}
+.gh-list {
+  max-height: 240px;
+  overflow-y: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  margin-bottom: 14px;
+}
+.gh-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: none;
+  border-bottom: 1px solid var(--color-border);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  text-align: left;
+  padding: 8px 10px;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.gh-row:last-child {
+  border-bottom: none;
+}
+.gh-row:hover {
+  background: var(--color-surface-raised);
+}
+.gh-row.selected {
+  background: var(--color-surface-raised);
+  color: var(--color-text-primary);
+}
+.gh-row-icon {
+  font-size: 12px;
+  flex-shrink: 0;
+}
+.gh-empty {
+  padding: 14px 12px;
+  font-size: 12px;
+  color: var(--color-text-tertiary);
+  text-align: center;
+}
+.gh-empty-block {
+  padding: 24px 12px;
+  line-height: 1.6;
+}
+.clone-localrow {
+  display: flex;
+  gap: 8px;
+}
+.clone-localrow .text-input {
+  flex: 1;
 }
 .modal-actions {
   display: flex;

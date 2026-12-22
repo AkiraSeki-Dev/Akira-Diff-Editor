@@ -10,6 +10,15 @@ import Modal from "./Modal";
 
 const BASE_DIR_KEY = "akira:lastBaseDir";
 
+type CloneTab = "github" | "url";
+
+interface GhRepo {
+  full: string; // "owner/name"
+  name: string;
+  isPrivate: boolean;
+  cloneUrl: string;
+}
+
 export default function CloneDialog() {
   const open = useAppStore((s) => s.cloneDialogOpen);
   const setOpen = useAppStore((s) => s.setCloneDialogOpen);
@@ -17,35 +26,75 @@ export default function CloneDialog() {
   const selectRepo = useAppStore((s) => s.selectRepo);
   const showToast = useAppStore((s) => s.showToast);
   const setBusy = useAppStore((s) => s.setBusy);
+  const accounts = useAppStore((s) => s.accounts);
+  const activeAccountId = useAppStore((s) => s.activeAccountId);
+  const account = accounts.find((a) => a.id === activeAccountId);
 
+  const [tab, setTab] = useState<CloneTab>("github");
   const [url, setUrl] = useState("");
-  const [baseDir, setBaseDir] = useState("");
-  const [repoFolder, setRepoFolder] = useState("");
+  const [localPath, setLocalPath] = useState("");
+  const [ghRepos, setGhRepos] = useState<GhRepo[] | null>(null);
+  const [ghError, setGhError] = useState<string | null>(null);
+  const [filter, setFilter] = useState("");
+  const [selected, setSelected] = useState<string | null>(null);
   const [cloning, setCloning] = useState(false);
 
-  // Pre-fill the repo folder name as the URL changes (only if the user
-  // hasn't typed a custom name for this URL).
-  useEffect(() => {
-    if (open) {
-      setUrl("");
-      setRepoFolder("");
-      setBaseDir(localStorage.getItem(BASE_DIR_KEY) ?? "");
+  const loadGhRepos = async () => {
+    if (!account?.token) {
+      setGhRepos([]);
+      return;
     }
-  }, [open]);
+    setGhRepos(null);
+    setGhError(null);
+    try {
+      const res = await fetch(
+        "https://api.github.com/user/repos?per_page=100&sort=full_name",
+        {
+          headers: {
+            Authorization: `token ${account.token}`,
+            Accept: "application/vnd.github+json",
+          },
+        }
+      );
+      if (!res.ok) throw new Error(`GitHub API ${res.status}`);
+      const data: Array<{
+        full_name: string;
+        name: string;
+        private: boolean;
+        clone_url: string;
+      }> = await res.json();
+      setGhRepos(
+        data.map((r) => ({
+          full: r.full_name,
+          name: r.name,
+          isPrivate: r.private,
+          cloneUrl: r.clone_url,
+        }))
+      );
+    } catch (e) {
+      setGhError(String(e));
+    }
+  };
 
   useEffect(() => {
-    if (!repoFolder && url.trim()) {
-      setRepoFolder(repoNameFromUrl(url.trim()));
+    if (open) {
+      setTab("github");
+      setUrl("");
+      setFilter("");
+      setSelected(null);
+      setLocalPath(localStorage.getItem(BASE_DIR_KEY) ?? "");
+      loadGhRepos();
     }
-  }, [url, repoFolder]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   if (!open) return null;
 
-  const pickBase = async () => {
+  const pickPath = async () => {
     try {
       const dir = await openDialog({ directory: true, multiple: false });
       if (typeof dir === "string") {
-        setBaseDir(dir);
+        setLocalPath(dir);
         localStorage.setItem(BASE_DIR_KEY, dir);
       }
     } catch (e) {
@@ -53,22 +102,32 @@ export default function CloneDialog() {
     }
   };
 
-  const dest =
-    baseDir.replace(/[\\/]+$/, "") +
-    (baseDir ? "/" : "") +
-    (repoFolder.trim() || repoNameFromUrl(url.trim() || "repo"));
+  const chosen = ghRepos?.find((r) => r.full === selected) ?? null;
+  const cloneUrl =
+    tab === "github" ? (chosen?.cloneUrl ?? "") : url.trim();
+  const folder =
+    tab === "github"
+      ? (chosen?.name ?? "")
+      : repoNameFromUrl(url.trim() || "repo");
+  const dest = localPath
+    ? localPath.replace(/[\\/]+$/, "") + "/" + (folder || "repo")
+    : folder || "repo";
 
   const doClone = async () => {
-    if (!url.trim()) {
-      showToast("Enter a repository URL");
+    if (!cloneUrl) {
+      showToast(
+        tab === "github"
+          ? "Choose a repository from the list"
+          : "Enter a repository URL"
+      );
       return;
     }
     setCloning(true);
     setBusy(`Cloning ${baseName(dest)}…`);
     try {
-      const cloned = await git.clone(url.trim(), dest);
+      const cloned = await git.clone(cloneUrl, dest);
       const top = await git.open(cloned);
-      addRepo({ id: top, name: baseName(top), path: top, cloneUrl: url.trim() });
+      addRepo({ id: top, name: baseName(top), path: top, cloneUrl });
       selectRepo(top);
       setOpen(false);
       showToast(`Cloned ${baseName(top)}`);
@@ -80,57 +139,131 @@ export default function CloneDialog() {
     }
   };
 
+  const filtered = (ghRepos ?? []).filter((r) =>
+    r.full.toLowerCase().includes(filter.trim().toLowerCase())
+  );
+
   return (
     <Modal title="Clone repository" onClose={() => !cloning && setOpen(false)}>
-        <label className="field-label">URL</label>
+      <div className="clone-tabs">
+        <button
+          className={`clone-tab ${tab === "github" ? "active" : ""}`}
+          onClick={() => setTab("github")}
+        >
+          GitHub
+        </button>
+        <button
+          className={`clone-tab ${tab === "url" ? "active" : ""}`}
+          onClick={() => setTab("url")}
+        >
+          URL
+        </button>
+      </div>
+
+      {tab === "github" ? (
+        account?.token ? (
+          <>
+            <div className="clone-filter">
+              <span className="clone-filter-icon">⌕</span>
+              <input
+                className="text-input"
+                placeholder="Filter your repositories"
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+                autoFocus
+              />
+              <button
+                className="link-btn clone-filter-refresh"
+                onClick={loadGhRepos}
+                title="Refresh"
+              >
+                ⟳
+              </button>
+            </div>
+            <div className="gh-section-label">Your repositories</div>
+            <div className="gh-list">
+              {ghRepos === null && (
+                <div className="gh-empty">Loading repositories…</div>
+              )}
+              {ghError && (
+                <div className="gh-empty">
+                  Could not load repositories: {ghError}
+                </div>
+              )}
+              {ghRepos !== null && !ghError && filtered.length === 0 && (
+                <div className="gh-empty">No repositories found</div>
+              )}
+              {filtered.map((r) => (
+                <button
+                  key={r.full}
+                  className={`gh-row ${selected === r.full ? "selected" : ""}`}
+                  onClick={() => setSelected(r.full)}
+                >
+                  <span className="gh-row-icon">
+                    {r.isPrivate ? "🔒" : "📖"}
+                  </span>
+                  {r.full}
+                </button>
+              ))}
+            </div>
+          </>
+        ) : (
+          <div className="gh-empty gh-empty-block">
+            Sign in to GitHub (bottom-left) to browse your repositories, or
+            use the URL tab.
+          </div>
+        )
+      ) : (
+        <>
+          <label className="field-label">URL</label>
+          <input
+            className="text-input"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            placeholder="https://github.com/user/repo.git"
+            autoFocus
+            onKeyDown={(e) => e.key === "Enter" && doClone()}
+          />
+        </>
+      )}
+
+      <label className="field-label">Local path</label>
+      <div className="clone-localrow">
         <input
           className="text-input"
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-          placeholder="https://github.com/user/repo.git"
-          autoFocus
-          onKeyDown={(e) => e.key === "Enter" && doClone()}
-        />
-        <label className="field-label">
-          Base folder{" "}
-          <button className="link-btn" onClick={pickBase}>
-            Browse…
-          </button>
-        </label>
-        <input
-          className="text-input"
-          value={baseDir}
+          value={localPath}
           onChange={(e) => {
-            setBaseDir(e.target.value);
+            setLocalPath(e.target.value);
             if (e.target.value)
               localStorage.setItem(BASE_DIR_KEY, e.target.value);
           }}
           placeholder="Leave empty to clone next to this app"
         />
-        <label className="field-label">Repo folder name</label>
-        <input
-          className="text-input"
-          value={repoFolder}
-          onChange={(e) => setRepoFolder(e.target.value)}
-          placeholder={repoNameFromUrl(url.trim() || "repo")}
-        />
-        {(baseDir || repoFolder) && (
-          <div className="clone-dest">
-            Clones to <code>{dest}</code>
-          </div>
-        )}
-        <div className="modal-actions">
-          <button
-            className="btn btn-ghost"
-            onClick={() => setOpen(false)}
-            disabled={cloning}
-          >
-            Cancel
-          </button>
-          <button className="btn btn-primary" onClick={doClone} disabled={cloning}>
-            {cloning ? "Cloning…" : "Clone"}
-          </button>
+        <button className="btn btn-ghost" onClick={pickPath}>
+          Choose…
+        </button>
+      </div>
+      {(localPath || folder) && (
+        <div className="clone-dest">
+          Clones to <code>{dest}</code>
         </div>
+      )}
+      <div className="modal-actions">
+        <button
+          className="btn btn-ghost"
+          onClick={() => setOpen(false)}
+          disabled={cloning}
+        >
+          Cancel
+        </button>
+        <button
+          className="btn btn-primary"
+          onClick={doClone}
+          disabled={cloning || !cloneUrl}
+        >
+          {cloning ? "Cloning…" : "Clone"}
+        </button>
+      </div>
     </Modal>
   );
 }
