@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAppStore, type Account } from "../store/useAppStore";
 import { git } from "../lib/git";
 import {
@@ -225,8 +225,15 @@ function ThemeTab() {
   const setTheme = useAppStore((s) => s.setTheme);
   const showToast = useAppStore((s) => s.showToast);
 
-  const base = theme?.base ?? DEFAULT_THEME.base;
-  const accent = theme?.accent ?? DEFAULT_THEME.accent;
+  // Drafts hold whatever the user is typing; the theme only updates when
+  // both values are valid hex, so mid-typing states don't get clobbered.
+  const [baseDraft, setBaseDraft] = useState(theme?.base ?? DEFAULT_THEME.base);
+  const [accentDraft, setAccentDraft] = useState(theme?.accent ?? DEFAULT_THEME.accent);
+
+  useEffect(() => {
+    setBaseDraft(theme?.base ?? DEFAULT_THEME.base);
+    setAccentDraft(theme?.accent ?? DEFAULT_THEME.accent);
+  }, [theme]);
 
   const apply = (nextBase: string, nextAccent: string) => {
     if (!isValidHex(nextBase) || !isValidHex(nextAccent)) return;
@@ -234,6 +241,21 @@ function ThemeTab() {
     const root = document.documentElement;
     for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v);
     setTheme({ base: nextBase, accent: nextAccent });
+  };
+
+  // Tolerate a missing leading "#": "ff2200" becomes "#ff2200".
+  const normalize = (v: string) =>
+    /^([0-9a-fA-F]{6})$/.test(v) ? `#${v.toLowerCase()}` : v;
+
+  const onBase = (v: string) => {
+    const n = normalize(v);
+    setBaseDraft(n);
+    if (isValidHex(n) && isValidHex(accentDraft)) apply(n, accentDraft);
+  };
+  const onAccent = (v: string) => {
+    const n = normalize(v);
+    setAccentDraft(n);
+    if (isValidHex(baseDraft) && isValidHex(n)) apply(baseDraft, n);
   };
 
   const reset = () => {
@@ -252,16 +274,17 @@ function ThemeTab() {
           <div className="theme-input-wrap">
             <span
               className="color-swatch"
-              style={{ background: base }}
+              style={{ background: isValidHex(baseDraft) ? baseDraft : "transparent" }}
             />
             <input
               className="text-input"
-              value={base}
+              value={baseDraft}
               spellCheck={false}
-              onChange={(e) =>
-                isValidHex(e.target.value) && apply(e.target.value, accent)
+              onChange={(e) => onBase(e.target.value)}
+              onBlur={() =>
+                !isValidHex(baseDraft) &&
+                setBaseDraft(theme?.base ?? DEFAULT_THEME.base)
               }
-              onBlur={() => !isValidHex(base) && reset()}
               placeholder={DEFAULT_THEME.base}
             />
           </div>
@@ -271,16 +294,13 @@ function ThemeTab() {
           <div className="theme-input-wrap">
             <span
               className="color-swatch"
-              style={{ background: accent }}
+              style={{ background: isValidHex(accentDraft) ? accentDraft : "transparent" }}
             />
             <input
               className="text-input"
-              value={accent}
+              value={accentDraft}
               spellCheck={false}
-              onChange={(e) =>
-                isValidHex(e.target.value) && apply(base, e.target.value)
-              }
-              onBlur={() => !isValidHex(accent) && reset()}
+              onChange={(e) => onAccent(e.target.value)}
               placeholder={DEFAULT_THEME.accent}
             />
           </div>
