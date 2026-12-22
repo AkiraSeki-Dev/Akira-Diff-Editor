@@ -72,7 +72,12 @@
 .brand-wordmark {
   display: block;
   width: 100%;
-  height: auto;
+  aspect-ratio: 3.2;
+  /* Solid logo re-tinted live by the accent: shape from the PNG's alpha,
+     color from the theme token. */
+  background-color: var(--color-accent);
+  -webkit-mask: url(./assets/akira-logo-brand.png) center / 100% 100% no-repeat;
+  mask: url(./assets/akira-logo-brand.png) center / 100% 100% no-repeat;
 }
 .brand-tag {
   font-size: 10px;
@@ -203,7 +208,10 @@
 .welcome-wordmark {
   width: 420px;
   max-width: 70%;
-  height: auto;
+  aspect-ratio: 3.2;
+  background-color: var(--color-accent);
+  -webkit-mask: url(./assets/akira-logo-brand.png) center / 100% 100% no-repeat;
+  mask: url(./assets/akira-logo-brand.png) center / 100% 100% no-repeat;
 }
 .welcome-sub {
   font-size: 12px;

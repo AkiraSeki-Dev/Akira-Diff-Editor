@@ -1,4 +1,3 @@
-import wordmark from "../assets/akira-logo-brand.png";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { useAppStore, baseName, type Repo } from "../store/useAppStore";
 import { appInfo, git } from "../lib/git";
@@ -34,7 +33,7 @@ export default function Welcome() {
 
   return (
     <div className="welcome">
-      <img src={wordmark} alt="AKIRA" className="welcome-wordmark" />
+      <div className="welcome-wordmark" role="img" aria-label="AKIRA" />
       <div className="welcome-sub">GITHUB DESKTOP</div>
 
       <div className="welcome-actions">
