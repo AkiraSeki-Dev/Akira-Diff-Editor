@@ -1,4 +1,5 @@
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import wordmark from "../assets/akira-logo.png";
 import {
   useAppStore,
   displayAlias,
@@ -31,7 +32,7 @@ export default function Sidebar() {
   return (
     <aside className="sidebar">
       <div className="sidebar-brand">
-        <div className="brand-wordmark" role="img" aria-label="AKIRA" />
+        <img src={wordmark} alt="AKIRA" className="brand-wordmark" />
         <span className="brand-tag">GITHUB DESKTOP</span>
       </div>
 

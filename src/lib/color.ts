@@ -78,5 +78,8 @@ export function deriveTheme(
     "--color-accent": accent,
     "--color-accent-hover": hslToHex(ah, as, Math.min(72, al + 8)),
     "--color-accent-active": hslToHex(ah, as, Math.max(12, al - 10)),
+    // Logo red is #FF0000 (hue 0°). hue-rotate only shifts saturated
+    // pixels, so white parts of the logo stay white.
+    "--logo-hue": `${ah.toFixed(2)}deg`,
   };
 }
