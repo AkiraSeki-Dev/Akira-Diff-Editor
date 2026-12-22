@@ -309,9 +309,6 @@
   color: var(--color-accent-hover);
   background: rgba(255, 69, 0, 0.12);
 }
-.repo-header-right {
-  width: 90px;
-}
 
 /* ---------- Changes view ---------- */
 
@@ -515,12 +512,44 @@
   font-size: 12px;
 }
 
-.sync-buttons {
-  display: flex;
-  gap: 6px;
+.sync-fetch {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: transparent;
+  padding: 5px 14px 5px 12px;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
 }
-.repo-header-right {
-  width: auto;
+.sync-fetch:hover {
+  border-color: var(--color-accent);
+  background: var(--color-surface-raised);
+}
+.sync-fetch:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.sync-fetch-icon {
+  font-size: 17px;
+  line-height: 1;
+  color: var(--color-text-secondary);
+}
+.sync-fetch-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.3;
+}
+.sync-fetch-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-text-primary);
+}
+.sync-fetch-sub {
+  font-size: 11px;
+  color: var(--color-text-tertiary);
 }
 
 /* ---------- File list ---------- */

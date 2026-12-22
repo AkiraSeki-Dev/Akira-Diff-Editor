@@ -6,6 +6,15 @@ import ChangesView from "./ChangesView";
 import HistoryView from "./HistoryView";
 import DiffViewer from "./DiffViewer";
 
+function timeAgo(t: number): string {
+  const m = Math.floor((Date.now() - t) / 60000);
+  if (m < 1) return "just now";
+  if (m < 60) return `${m} minute${m === 1 ? "" : "s"} ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h} hour${h === 1 ? "" : "s"} ago`;
+  return new Date(t).toLocaleString();
+}
+
 export default function RepoView({ repo }: { repo: Repo }) {
   const status = useAppStore((s) => s.status);
   const setStatus = useAppStore((s) => s.setStatus);
@@ -16,10 +25,12 @@ export default function RepoView({ repo }: { repo: Repo }) {
   const setTab = useAppStore((s) => s.setTab);
   const showToast = useAppStore((s) => s.showToast);
   const setBusy = useAppStore((s) => s.setBusy);
+  const busy = useAppStore((s) => s.busy);
 
   const [branches, setBranches] = useState<string[]>([]);
   const [branchMenuOpen, setBranchMenuOpen] = useState(false);
   const [newBranch, setNewBranch] = useState("");
+  const [lastSynced, setLastSynced] = useState<number | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -78,31 +89,23 @@ export default function RepoView({ repo }: { repo: Repo }) {
     }
   };
 
-  const push = async () => {
-    setBusy("Pushing…");
+  // `git pull` fetches first, so one call covers "Fetch & pull".
+  const fetchAndPull = async () => {
+    setBusy("Fetching & pulling…");
     try {
-      await git.push(repo.path);
-      showToast("Pushed");
+      await git.pull(repo.path);
+      setLastSynced(Date.now());
+      showToast("Fetched & pulled");
       await refresh();
     } catch (e) {
-      showToast(`Push failed: ${String(e)}`);
+      showToast(`Fetch & pull failed: ${String(e)}`);
     } finally {
       setBusy(null);
     }
   };
 
-  const pull = async () => {
-    setBusy("Pulling…");
-    try {
-      await git.pull(repo.path);
-      showToast("Pulled");
-      await refresh();
-    } catch (e) {
-      showToast(`Pull failed: ${String(e)}`);
-    } finally {
-      setBusy(null);
-    }
-  };
+  const syncSub =
+    lastSynced === null ? "Never synced" : `Last fetched ${timeAgo(lastSynced)}`;
 
   const aheadBehind =
     status && (status.ahead > 0 || status.behind > 0) ? (
@@ -158,6 +161,18 @@ export default function RepoView({ repo }: { repo: Repo }) {
               </div>
             )}
           </div>
+          <button
+            className="sync-fetch"
+            onClick={fetchAndPull}
+            disabled={busy !== null}
+            title="Fetch from origin and pull"
+          >
+            <span className="sync-fetch-icon">⟳</span>
+            <span className="sync-fetch-text">
+              <span className="sync-fetch-title">Fetch &amp; pull</span>
+              <span className="sync-fetch-sub">{syncSub}</span>
+            </span>
+          </button>
         </div>
 
         <div className="tabs">
@@ -175,16 +190,6 @@ export default function RepoView({ repo }: { repo: Repo }) {
           </button>
         </div>
 
-        <div className="repo-header-right">
-          <div className="sync-buttons">
-            <button className="btn btn-ghost btn-sm" onClick={pull}>
-              Pull
-            </button>
-            <button className="btn btn-ghost btn-sm" onClick={push}>
-              Push
-            </button>
-          </div>
-        </div>
       </div>
 
       <div className="repo-body">

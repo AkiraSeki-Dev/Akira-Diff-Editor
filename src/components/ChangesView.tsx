@@ -70,7 +70,16 @@ export default function ChangesView({ repo, onRefresh }: Props) {
       await git.commit(repo.path, fullMessage);
       setSummary("");
       setDescription("");
-      showToast("Committed");
+      // Commit doubles as push (the header no longer has a push button).
+      // Repos without an upstream simply skip the push.
+      let pushed = false;
+      try {
+        await git.push(repo.path);
+        pushed = true;
+      } catch {
+        /* no upstream, rejected, etc. — commit still succeeded */
+      }
+      showToast(pushed ? "Committed & pushed" : "Committed (not pushed)");
       onRefresh();
     } catch (e) {
       showToast(`Commit failed: ${String(e)}`);
@@ -158,7 +167,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
             onClick={commit}
             disabled={committing}
           >
-            {committing ? "Committing…" : "Commit"}
+            {committing ? "Committing…" : "Commit & push"}
           </button>
         </div>
       </div>
