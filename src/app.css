@@ -721,6 +721,10 @@
 .modal {
   width: 460px;
   max-width: 90vw;
+  max-height: calc(100vh - 40px);
+  flex: 0 0 auto;
+  align-self: center;
+  overflow-y: auto;
   background: var(--color-surface-raised);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
@@ -791,7 +795,7 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  min-height: 180px;
+  min-height: 0;
 }
 .settings-hint {
   font-size: 12px;
@@ -858,18 +862,23 @@
 
 .theme-row {
   display: flex;
-  gap: 24px;
+  gap: 20px;
+  min-width: 0;
 }
 .theme-row > div {
-  flex: 1;
+  flex: 1 1 0;
+  min-width: 0;
 }
 .theme-input-wrap {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 .theme-input-wrap .text-input {
-  flex: 1;
+  flex: 1 1 0;
+  min-width: 0;
+  width: 100%;
   font-family: var(--font-mono);
   text-transform: lowercase;
 }
