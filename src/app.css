@@ -274,7 +274,7 @@
   flex-shrink: 0;
 }
 .header-btn {
-  flex: 1;
+  flex: 1 1 0%;
   min-width: 0;
   display: flex;
   align-items: center;
@@ -484,8 +484,13 @@
 
 .branch-menu {
   position: relative;
-  flex: 1;
+  flex: 1 1 0%;
   min-width: 0;
+}
+/* The branch button must fill its wrapper edge-to-edge. */
+.branch-menu > .header-btn {
+  width: 100%;
+  height: 100%;
 }
 .branch-popover {
   position: absolute;
