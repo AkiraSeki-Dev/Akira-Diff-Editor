@@ -37,6 +37,32 @@ export function repoNameFromUrl(url: string): string {
 
 type Tab = "changes" | "history";
 
+export interface Account {
+  id: string;
+  login: string;
+  name: string;
+  avatarUrl: string;
+  token: string;
+}
+
+export interface Theme {
+  base: string;
+  accent: string;
+}
+
+const LS_ACCOUNTS = "akira:accounts";
+const LS_ACTIVE_ACCOUNT = "akira:activeAccount";
+const LS_THEME = "akira:theme";
+
+function loadJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 interface AppState {
   repos: Repo[];
   activeRepoId: string | null;
@@ -48,6 +74,19 @@ interface AppState {
   busy: string | null;
   cloneDialogOpen: boolean;
   toast: string | null;
+
+  accounts: Account[];
+  activeAccountId: string | null;
+  theme: Theme | null;
+  settingsOpen: boolean;
+  settingsTab: "account" | "theme";
+
+  signIn: (account: Account) => void;
+  switchAccount: (id: string) => void;
+  removeAccount: (id: string) => void;
+  setTheme: (t: Theme | null) => void;
+  openSettings: (tab: "account" | "theme") => void;
+  closeSettings: () => void;
 
   selectRepo: (id: string | null) => void;
   addRepo: (repo: Repo) => void;
@@ -75,6 +114,45 @@ export const useAppStore = create<AppState>((set) => ({
   busy: null,
   cloneDialogOpen: false,
   toast: null,
+
+  accounts: loadJson<Account[]>(LS_ACCOUNTS, []),
+  activeAccountId: loadJson<string | null>(LS_ACTIVE_ACCOUNT, null),
+  theme: loadJson<Theme | null>(LS_THEME, null),
+  settingsOpen: false,
+  settingsTab: "account",
+
+  signIn: (account) =>
+    set((s) => {
+      const accounts = [...s.accounts.filter((a) => a.id !== account.id), account];
+      localStorage.setItem(LS_ACCOUNTS, JSON.stringify(accounts));
+      localStorage.setItem(LS_ACTIVE_ACCOUNT, JSON.stringify(account.id));
+      return { accounts, activeAccountId: account.id };
+    }),
+  switchAccount: (id) =>
+    set(() => {
+      localStorage.setItem(LS_ACTIVE_ACCOUNT, JSON.stringify(id));
+      return { activeAccountId: id, settingsOpen: false };
+    }),
+  removeAccount: (id) =>
+    set((s) => {
+      const accounts = s.accounts.filter((a) => a.id !== id);
+      localStorage.setItem(LS_ACCOUNTS, JSON.stringify(accounts));
+      localStorage.setItem(
+        LS_ACTIVE_ACCOUNT,
+        JSON.stringify(s.activeAccountId === id ? null : s.activeAccountId)
+      );
+      return {
+        accounts,
+        activeAccountId: s.activeAccountId === id ? null : s.activeAccountId,
+      };
+    }),
+  setTheme: (t) =>
+    set(() => {
+      localStorage.setItem(LS_THEME, JSON.stringify(t));
+      return { theme: t };
+    }),
+  openSettings: (tab) => set({ settingsOpen: true, settingsTab: tab }),
+  closeSettings: () => set({ settingsOpen: false }),
 
   selectRepo: (id) =>
     set({

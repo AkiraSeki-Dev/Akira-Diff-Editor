@@ -68,9 +68,40 @@ export default function Sidebar() {
         </div>
       </div>
 
-      <div className="sidebar-footer">
-        {useAppStore.getState().busy ?? "v0.1.0"}
-      </div>
+      <SidebarFooter />
     </aside>
+  );
+}
+
+function SidebarFooter() {
+  const accounts = useAppStore((s) => s.accounts);
+  const activeAccountId = useAppStore((s) => s.activeAccountId);
+  const openSettings = useAppStore((s) => s.openSettings);
+  const active = accounts.find((a) => a.id === activeAccountId) ?? null;
+
+  return (
+    <div className="sidebar-footer">
+      <button
+        className={`account-chip ${active ? "" : "signed-out"}`}
+        onClick={() => openSettings("account")}
+        title={active ? `Signed in as @${active.login}` : "Sign in to GitHub"}
+      >
+        {active ? (
+          <>
+            <img src={active.avatarUrl} alt="" className="account-avatar-sm" />
+            <span className="account-chip-label">@{active.login}</span>
+          </>
+        ) : (
+          <span className="account-chip-label">Sign in to GitHub</span>
+        )}
+      </button>
+      <button
+        className="icon-btn settings-gear"
+        onClick={() => openSettings("theme")}
+        title="Theme settings"
+      >
+        ⚙
+      </button>
+    </div>
   );
 }

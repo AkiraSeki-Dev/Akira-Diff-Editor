@@ -63,6 +63,10 @@ export const git = {
     invoke<string>("repo_file_content", { repo, path, source }),
   saveFile: (repo: string, path: string, contents: string) =>
     invoke<void>("repo_save_file", { repo, path, contents }),
+  saveCredentials: (user: string, token: string) =>
+    invoke<void>("git_save_credentials", { user, token }),
+  removeCredentials: (user: string) =>
+    invoke<void>("git_remove_credentials", { user }),
 };
 
 /** App identity from the Tauri backend (IPC health check). */

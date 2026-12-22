@@ -463,6 +463,66 @@ pub(crate) fn repo_read_file(repo: String, path: String) -> Result<String, Strin
     std::fs::read_to_string(&p).map_err(|e| e.to_string())
 }
 
+fn git_credentials_path() -> Result<PathBuf, String> {
+    let home = std::env::var("USERPROFILE")
+        .or_else(|_| std::env::var("HOME"))
+        .map_err(|_| "cannot find home directory".to_string())?;
+    Ok(PathBuf::from(home).join(".git-credentials"))
+}
+
+/// Store a GitHub token in ~/.git-credentials (the standard `store`
+/// helper format) so push/pull authenticate without prompts.
+#[tauri::command]
+pub(crate) fn git_save_credentials(
+    user: String,
+    token: String,
+) -> Result<(), String> {
+    let p = git_credentials_path()?;
+    let line = format!("https://{}:{}@github.com", user, token);
+    let mut lines: Vec<String> = std::fs::read_to_string(&p)
+        .unwrap_or_default()
+        .lines()
+        .map(|l| l.trim_end().to_string())
+        .filter(|l| !l.is_empty() && !l.starts_with(&format!("https://{}:", user)))
+        .collect();
+    lines.push(line);
+    std::fs::write(&p, lines.join("\n") + "\n").map_err(|e| e.to_string())?;
+
+    // Make sure the `store` helper is active globally.
+    let out = Command::new("git")
+        .args(["config", "--global", "--get-all", "credential.helper"])
+        .output()
+        .map_err(|e| e.to_string())?;
+    let current = String::from_utf8_lossy(&out.stdout);
+    if !current.lines().any(|l| l.trim() == "store") {
+        let add = Command::new("git")
+            .args(["config", "--global", "--add", "credential.helper", "store"])
+            .output()
+            .map_err(|e| e.to_string())?;
+        if !add.status.success() {
+            return Err(String::from_utf8_lossy(&add.stderr).to_string());
+        }
+    }
+    Ok(())
+}
+
+/// Remove a user's stored credentials (sign out).
+#[tauri::command]
+pub(crate) fn git_remove_credentials(user: String) -> Result<(), String> {
+    let p = git_credentials_path()?;
+    if !p.exists() {
+        return Ok(());
+    }
+    let content = std::fs::read_to_string(&p).map_err(|e| e.to_string())?;
+    let prefix = format!("https://{}:", user);
+    let lines: Vec<&str> = content
+        .lines()
+        .filter(|l| !l.starts_with(&prefix))
+        .collect();
+    std::fs::write(&p, lines.join("\n") + "\n").map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 #[tauri::command]
 pub(crate) fn repo_save_file(repo: String, path: String, contents: String) -> Result<(), String> {
     let p = resolve_in_repo(&repo, &path)?;

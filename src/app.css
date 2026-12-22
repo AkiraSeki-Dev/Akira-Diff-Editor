@@ -143,10 +143,51 @@
 }
 
 .sidebar-footer {
-  padding: 10px 16px;
-  font-size: 11px;
-  color: var(--color-text-tertiary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
   border-top: 1px solid var(--color-border);
+}
+.account-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 20px;
+  background: transparent;
+  color: var(--color-text-primary);
+  padding: 4px 12px 4px 5px;
+  font-size: 12px;
+  transition: border-color 0.12s ease;
+}
+.account-chip:hover {
+  border-color: var(--color-accent);
+}
+.account-chip.signed-out {
+  color: var(--color-text-tertiary);
+  padding: 4px 12px;
+}
+.account-chip-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.account-avatar-sm {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.settings-gear {
+  color: var(--color-text-secondary);
+  font-size: 14px;
+}
+.settings-gear:hover {
+  color: var(--color-text-primary);
 }
 
 /* ---------- Welcome ---------- */
@@ -737,6 +778,107 @@
   justify-content: flex-end;
   gap: 8px;
   margin-top: 12px;
+}
+
+/* ---------- Settings ---------- */
+
+.settings-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 14px;
+}
+.settings-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 180px;
+}
+.settings-hint {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  line-height: 1.6;
+}
+.settings-hint code {
+  color: var(--color-text-primary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.account-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  background: var(--color-base);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+.account-avatar {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+.account-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.account-name {
+  font-size: 14px;
+  font-weight: 500;
+}
+.account-login {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+.verified-tag {
+  color: var(--color-success);
+}
+.account-actions {
+  display: flex;
+  gap: 8px;
+}
+.account-switcher {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 200px;
+  overflow-y: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 6px;
+  background: var(--color-base);
+}
+.account-switch-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.theme-row {
+  display: flex;
+  gap: 24px;
+}
+.theme-row > div {
+  flex: 1;
+}
+.theme-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.theme-input-wrap .text-input {
+  flex: 1;
+  font-family: var(--font-mono);
+  text-transform: lowercase;
+}
+.color-swatch {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  flex-shrink: 0;
 }
 
 /* ---------- Toast ---------- */
