@@ -63,15 +63,16 @@
 }
 
 .sidebar-brand {
-  padding: 20px 16px 12px;
+  padding: 16px 14px 10px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
   border-bottom: 1px solid var(--color-border);
 }
 .brand-wordmark {
-  height: 26px;
-  width: auto;
+  display: block;
+  width: 100%;
+  height: auto;
 }
 .brand-tag {
   font-size: 10px;
@@ -159,8 +160,9 @@
   gap: 8px;
 }
 .welcome-wordmark {
-  height: 64px;
-  width: auto;
+  width: 420px;
+  max-width: 70%;
+  height: auto;
 }
 .welcome-sub {
   font-size: 12px;
