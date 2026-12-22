@@ -262,42 +262,73 @@
   border-bottom: 1px solid var(--color-border);
   background: var(--color-surface);
 }
+/* GitHub Desktop style: one box, two full-height buttons split by a divider. */
 .repo-header-left {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  align-items: stretch;
   border: 1px solid var(--color-border);
   border-radius: 8px;
-  padding: 3px 6px;
+  overflow: hidden;
+  /* Same width as the left pane below, so the box ends at the divider. */
+  width: calc(420px - 16px);
+  flex-shrink: 0;
 }
-.repo-header-left .branch-chip {
+.header-btn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
   border: none;
-  border-radius: 6px;
+  background: transparent;
+  padding: 7px 14px;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.12s ease;
 }
-.repo-header-left .branch-chip:hover {
-  border: none;
+.header-btn:hover {
   background: var(--color-surface-raised);
+}
+.header-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.hb-icon {
+  font-size: 16px;
+  line-height: 1;
+  color: var(--color-text-secondary);
+  flex-shrink: 0;
+}
+.hb-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.35;
+  min-width: 0;
+  flex: 1;
+}
+.hb-weak {
+  font-size: 11px;
+  color: var(--color-text-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hb-strong {
+  font-size: 13px;
+  font-weight: 500;
   color: var(--color-text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hb-caret {
+  font-size: 9px;
+  color: var(--color-text-tertiary);
+  flex-shrink: 0;
 }
 .repo-name {
   font-weight: 500;
   font-size: 14px;
-}
-.branch-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border: 1px solid var(--color-border);
-  border-radius: 20px;
-  background: transparent;
-  color: var(--color-text-secondary);
-  font-size: 12px;
-  padding: 3px 12px 3px 8px;
-  transition: border-color 0.12s ease, color 0.12s ease;
-}
-.branch-chip:hover {
-  border-color: var(--color-accent);
-  color: var(--color-text-primary);
 }
 
 .tabs {
@@ -453,14 +484,8 @@
 
 .branch-menu {
   position: relative;
-}
-.branch-icon,
-.branch-caret {
-  color: var(--color-text-tertiary);
-  font-size: 12px;
-}
-.branch-caret {
-  font-size: 9px;
+  flex: 1;
+  min-width: 0;
 }
 .branch-popover {
   position: absolute;
@@ -522,49 +547,17 @@
 
 .header-divider {
   width: 1px;
-  height: 20px;
+  align-self: stretch;
   background: var(--color-border);
   flex-shrink: 0;
 }
-.sync-fetch {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  padding: 6px 12px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--color-text-primary);
-  cursor: pointer;
-  transition: background 0.12s ease;
-}
-.sync-fetch:hover {
-  background: var(--color-surface-raised);
-}
-.sync-fetch:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.sync-fetch-icon {
-  font-size: 15px;
-  line-height: 1;
-  color: var(--color-text-secondary);
-}
-.sync-stats {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
 .stat-add {
   color: #3fb950;
+  font-weight: 500;
 }
 .stat-del {
   color: #f85149;
+  font-weight: 500;
 }
 
 /* ---------- File list ---------- */

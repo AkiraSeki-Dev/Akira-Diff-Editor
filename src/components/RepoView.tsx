@@ -135,10 +135,13 @@ export default function RepoView({ repo }: { repo: Repo }) {
       <div className="repo-header">
         <div className="repo-header-left">
           <div className="branch-menu">
-            <button className="branch-chip" onClick={openBranchMenu}>
-              <span className="branch-icon">⎇</span>
-              {status?.branch ?? "…"}
-              <span className="branch-caret">▾</span>
+            <button className="header-btn" onClick={openBranchMenu}>
+              <span className="hb-icon">⎇</span>
+              <span className="hb-text">
+                <span className="hb-weak">Current branch</span>
+                <span className="hb-strong">{status?.branch ?? "…"}</span>
+              </span>
+              <span className="hb-caret">▾</span>
             </button>
             {branchMenuOpen && (
               <div className="branch-popover">
@@ -177,7 +180,7 @@ export default function RepoView({ repo }: { repo: Repo }) {
           </div>
           <span className="header-divider" />
           <button
-            className="sync-fetch"
+            className="header-btn"
             onClick={upstreamDiff ? doPull : doFetch}
             disabled={busy !== null}
             title={
@@ -190,14 +193,25 @@ export default function RepoView({ repo }: { repo: Repo }) {
                   : `Fetch from origin (last fetched ${timeAgo(lastSynced)})`
             }
           >
-            <span className="sync-fetch-icon">{upstreamDiff ? "↓" : "⟳"}</span>
-            <span>{upstreamDiff ? "Pull" : "Fetch"}</span>
-            {upstreamDiff && (
-              <span className="sync-stats">
-                <span className="stat-add">+{upstreamDiff.added}</span>
-                <span className="stat-del">−{upstreamDiff.removed}</span>
+            <span className="hb-icon">{upstreamDiff ? "↓" : "⟳"}</span>
+            <span className="hb-text">
+              <span className="hb-strong">
+                {upstreamDiff ? "Pull origin" : "Fetch origin"}
               </span>
-            )}
+              {upstreamDiff ? (
+                <span className="hb-weak">
+                  <span className="stat-add">+{upstreamDiff.added}</span>{" "}
+                  <span className="stat-del">−{upstreamDiff.removed}</span>{" "}
+                  files
+                </span>
+              ) : (
+                <span className="hb-weak">
+                  {lastSynced === null
+                    ? "Not fetched yet"
+                    : `Last fetched ${timeAgo(lastSynced)}`}
+                </span>
+              )}
+            </span>
           </button>
         </div>
 
