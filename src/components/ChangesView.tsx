@@ -1,36 +1,216 @@
-import { displayAlias, type Repo } from "../store/useAppStore";
+import { useState } from "react";
+import type { Repo as RepoT } from "../store/useAppStore";
 import { useAppStore } from "../store/useAppStore";
+import { git } from "../lib/git";
+import type { ChangedFile } from "../lib/git";
 
-export default function ChangesView({ repo }: { repo: Repo }) {
+interface Props {
+  repo: RepoT;
+  onRefresh: () => void;
+}
+
+/**
+ * Left pane of the Changes tab: staged / unstaged file lists,
+ * per-file stage / unstage / discard, and the commit box.
+ */
+export default function ChangesView({ repo, onRefresh }: Props) {
+  const status = useAppStore((s) => s.status);
+  const selectedFile = useAppStore((s) => s.selectedFile);
+  const setSelectedFile = useAppStore((s) => s.setSelectedFile);
   const showToast = useAppStore((s) => s.showToast);
-  const comingSoon = () => showToast("Git integration lands in Phase 2–4");
+  const setBusy = useAppStore((s) => s.setBusy);
+
+  const [message, setMessage] = useState("");
+  const [committing, setCommitting] = useState(false);
+
+  const files = status?.files ?? [];
+  const staged = files.filter(
+    (f) => f.indexStatus !== " " && f.indexStatus !== "?"
+  );
+  const unstaged = files.filter(
+    (f) => f.worktreeStatus !== " " || f.indexStatus === "?"
+  );
+
+  const act = async (label: string, fn: () => Promise<unknown>) => {
+    setBusy(label);
+    try {
+      await fn();
+      onRefresh();
+    } catch (e) {
+      showToast(`${label} failed: ${String(e)}`);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const stage = (p: string) =>
+    act("Staging", () => git.stage(repo.path, p));
+  const unstage = (p: string) =>
+    act("Unstaging", () => git.unstage(repo.path, p));
+  const discard = (f: ChangedFile) => {
+    const label =
+      f.indexStatus === "?" ? "delete the new file" : "discard changes";
+    if (!window.confirm(`Discard all changes to ${f.path}? This ${label} — cannot be undone.`))
+      return;
+    act("Discarding", () => git.discard(repo.path, f.path));
+  };
+
+  const commit = async () => {
+    if (!message.trim()) {
+      showToast("Write a commit message first");
+      return;
+    }
+    setCommitting(true);
+    setBusy("Committing…");
+    try {
+      await git.commit(repo.path, message.trim());
+      setMessage("");
+      showToast("Committed");
+      onRefresh();
+    } catch (e) {
+      showToast(`Commit failed: ${String(e)}`);
+    } finally {
+      setCommitting(false);
+      setBusy(null);
+    }
+  };
 
   return (
     <div className="changes">
       <div className="changes-list">
-        <div className="changes-empty">
-          No changed files in {displayAlias(repo)} yet.
-          <br />
-          The file list, staging and discard actions arrive in Phase 3.
-        </div>
-      </div>
+        {staged.length > 0 && (
+          <section>
+            <div className="changes-section-label">
+              Staged changes · {staged.length}
+            </div>
+            {staged.map((f) => (
+              <FileRow
+                key={f.path}
+                file={f}
+                selected={selectedFile === f.path}
+                onClick={() => setSelectedFile(f.path)}
+                onUnstage={() => unstage(f.path)}
+                onDiscard={() => discard(f)}
+                unstageLabel="Unstage"
+              />
+            ))}
+          </section>
+        )}
 
-      <div className="changes-split" />
+        <section>
+          <div className="changes-section-label">
+            Not staged for commit · {unstaged.length}
+          </div>
+          {unstaged.length === 0 && staged.length === 0 ? (
+            <div className="changes-empty">
+              You have no changes.
+              <br />
+              Nice and clean.
+            </div>
+          ) : (
+            unstaged.map((f) => (
+              <FileRow
+                key={f.path}
+                file={f}
+                selected={selectedFile === f.path}
+                onClick={() => setSelectedFile(f.path)}
+                onStage={() => stage(f.path)}
+                onDiscard={() => discard(f)}
+              />
+            ))
+          )}
+        </section>
+      </div>
 
       <div className="commit-panel">
         <textarea
           className="commit-message"
-          placeholder="Commit message (required)"
           rows={3}
-          onFocus={comingSoon}
+          value={message}
+          onChange={(e) => setMessage(e.target.value)}
+          placeholder={`Summary (required) — commit ${staged.length} staged file${staged.length === 1 ? "" : "s"}`}
         />
         <div className="commit-panel-actions">
-          <span className="commit-hint">Phase 4 · commit &amp; push</span>
-          <button className="btn btn-primary" onClick={comingSoon}>
-            Commit
+          <span className="commit-hint">
+            {staged.length === 0
+              ? "Stage changes to commit"
+              : `${staged.length} staged`}
+          </span>
+          <button
+            className="btn btn-primary"
+            onClick={commit}
+            disabled={committing}
+          >
+            {committing ? "Committing…" : "Commit"}
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+function FileRow({
+  file,
+  selected,
+  onClick,
+  onStage,
+  onUnstage,
+  onDiscard,
+  unstageLabel = "Unstage",
+}: {
+  file: ChangedFile;
+  selected: boolean;
+  onClick: () => void;
+  onStage?: () => void;
+  onUnstage?: () => void;
+  onDiscard: () => void;
+  unstageLabel?: string;
+}) {
+  const badge =
+    file.indexStatus === "?"
+      ? "U"
+      : file.indexStatus !== " "
+        ? file.indexStatus
+        : file.worktreeStatus === "D"
+          ? "D"
+          : file.worktreeStatus === "?"
+            ? "U"
+            : "M";
+
+  return (
+    <div
+      className={`file-row ${selected ? "selected" : ""}`}
+      onClick={onClick}
+    >
+      <span className="file-path">{file.path}</span>
+      <span className="file-actions" onClick={(e) => e.stopPropagation()}>
+        {onStage && (
+          <button
+            className="icon-btn"
+            title="Stage changes"
+            onClick={onStage}
+          >
+            S
+          </button>
+        )}
+        {onUnstage && (
+          <button
+            className="icon-btn"
+            title={unstageLabel}
+            onClick={onUnstage}
+          >
+            U
+          </button>
+        )}
+        <button
+          className="icon-btn"
+          title="Discard changes"
+          onClick={onDiscard}
+        >
+          D
+        </button>
+        <span className="file-badge">{badge}</span>
+      </span>
     </div>
   );
 }

@@ -1,15 +1,70 @@
 import { invoke } from "@tauri-apps/api/core";
 
 /**
- * Typed wrappers around Tauri commands.
- * The git commands are added in Phase 2 as the Rust backend lands.
+ * Typed wrappers around the Tauri git commands.
  */
 
-export interface AppInfo {
-  name: string;
-  version: string;
+export interface ChangedFile {
+  indexStatus: string;
+  worktreeStatus: string;
+  path: string;
 }
 
-export function appInfo(): Promise<AppInfo> {
-  return invoke<AppInfo>("app_info");
+export interface RepoStatus {
+  branch: string;
+  ahead: number;
+  behind: number;
+  files: ChangedFile[];
 }
+
+export type DiffKind = "context" | "add" | "del" | "hunk" | "note";
+
+export interface DiffLine {
+  kind: DiffKind;
+  oldLine: number | null;
+  newLine: number | null;
+  text: string;
+}
+
+export interface Commit {
+  hash: string;
+  shortHash: string;
+  message: string;
+  author: string;
+  date: string;
+}
+
+export const git = {
+  open: (path: string) => invoke<string>("repo_open", { path }),
+  status: (repo: string) => invoke<RepoStatus>("repo_status", { repo }),
+  branches: (repo: string) => invoke<string[]>("repo_branches", { repo }),
+  checkout: (repo: string, branch: string) =>
+    invoke<string>("repo_checkout", { repo, branch }),
+  branchCreate: (repo: string, name: string) =>
+    invoke<string>("repo_branch_create", { repo, name }),
+  diffFile: (repo: string, path: string, staged: boolean, newFile: boolean) =>
+    invoke<DiffLine[]>("repo_diff_file", { repo, path, staged, newFile }),
+  stage: (repo: string, path: string) =>
+    invoke<void>("repo_stage", { repo, path }),
+  unstage: (repo: string, path: string) =>
+    invoke<void>("repo_unstage", { repo, path }),
+  discard: (repo: string, path: string) =>
+    invoke<void>("repo_discard", { repo, path }),
+  commit: (repo: string, message: string) =>
+    invoke<string>("repo_commit", { repo, message }),
+  push: (repo: string) => invoke<string>("repo_push", { repo }),
+  pull: (repo: string) => invoke<string>("repo_pull", { repo }),
+  log: (repo: string, limit = 50) => invoke<Commit[]>("repo_log", { repo, limit }),
+  clone: (url: string, dest: string) =>
+    invoke<string>("repo_clone", { url, dest }),
+  readFile: (repo: string, path: string) =>
+    invoke<string>("repo_read_file", { repo, path }),
+  fileContent: (repo: string, path: string, source: string) =>
+    invoke<string>("repo_file_content", { repo, path, source }),
+  saveFile: (repo: string, path: string, contents: string) =>
+    invoke<void>("repo_save_file", { repo, path, contents }),
+};
+
+/** App identity from the Tauri backend (IPC health check). */
+export const appInfo = () =>
+  invoke<{ name: string; version: string }>("app_info");

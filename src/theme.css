@@ -71,6 +71,7 @@ input,
 textarea {
   font-family: inherit;
   color: var(--color-text-primary);
+  user-select: text;
 }
 
 ::-webkit-scrollbar {

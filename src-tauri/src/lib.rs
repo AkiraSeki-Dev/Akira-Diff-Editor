@@ -29,7 +29,26 @@ fn app_info() -> AppInfo {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![app_info])
+        .invoke_handler(tauri::generate_handler![
+            app_info,
+            git::repo_open,
+            git::repo_status,
+            git::repo_branches,
+            git::repo_checkout,
+            git::repo_branch_create,
+            git::repo_diff_file,
+            git::repo_stage,
+            git::repo_unstage,
+            git::repo_discard,
+            git::repo_commit,
+            git::repo_push,
+            git::repo_pull,
+            git::repo_log,
+            git::repo_clone,
+            git::repo_file_content,
+            git::repo_read_file,
+            git::repo_save_file,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
