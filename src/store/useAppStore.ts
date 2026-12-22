@@ -69,6 +69,9 @@ interface AppState {
   activeRepoId: string | null;
   activeTab: Tab;
   status: RepoStatus | null;
+  statusError: string | null;
+  /** Bumped on every repo selection so the view re-fetches status. */
+  refreshNonce: number;
   selectedFile: string | null;
   diff: DiffLine[];
   loading: boolean;
@@ -102,6 +105,7 @@ interface AppState {
   closeAliasDialog: () => void;
   setTab: (tab: Tab) => void;
   setStatus: (s: RepoStatus | null) => void;
+  setStatusError: (e: string | null) => void;
   setSelectedFile: (p: string | null) => void;
   setDiff: (d: DiffLine[]) => void;
   setLoading: (b: boolean) => void;
@@ -122,6 +126,8 @@ export const useAppStore = create<AppState>((set) => ({
   activeRepoId: null,
   activeTab: "changes",
   status: null,
+  statusError: null,
+  refreshNonce: 0,
   selectedFile: null,
   diff: [],
   loading: false,
@@ -178,13 +184,15 @@ export const useAppStore = create<AppState>((set) => ({
     }
   },
   selectRepo: (id) =>
-    set({
+    set((s) => ({
       activeRepoId: id,
       activeTab: "changes",
       status: null,
+      statusError: null,
+      refreshNonce: s.refreshNonce + 1,
       selectedFile: null,
       diff: [],
-    }),
+    })),
   addRepo: (repo) =>
     set((s) => {
       if (s.repos.some((r) => r.id === repo.id)) return {};
@@ -212,6 +220,7 @@ export const useAppStore = create<AppState>((set) => ({
   closeAliasDialog: () => set({ aliasDialogRepoId: null }),
   setTab: (tab) => set({ activeTab: tab }),
   setStatus: (s) => set({ status: s }),
+  setStatusError: (e) => set({ statusError: e }),
   setSelectedFile: (p) => set({ selectedFile: p, diff: [] }),
   setDiff: (d) => set({ diff: d }),
   setLoading: (b) => set({ loading: b }),

@@ -9,6 +9,8 @@ import DiffViewer from "./DiffViewer";
 export default function RepoView({ repo }: { repo: Repo }) {
   const status = useAppStore((s) => s.status);
   const setStatus = useAppStore((s) => s.setStatus);
+  const setStatusError = useAppStore((s) => s.setStatusError);
+  const refreshNonce = useAppStore((s) => s.refreshNonce);
   const selectedFile = useAppStore((s) => s.selectedFile);
   const activeTab = useAppStore((s) => s.activeTab);
   const setTab = useAppStore((s) => s.setTab);
@@ -22,14 +24,17 @@ export default function RepoView({ repo }: { repo: Repo }) {
   const refresh = useCallback(async () => {
     try {
       setStatus(await git.status(repo.path));
+      setStatusError(null);
     } catch (e) {
-      showToast(`Status failed: ${String(e)}`);
+      setStatusError(String(e));
     }
-  }, [repo.path, showToast]);
+  }, [repo.path, setStatus, setStatusError]);
 
+  // Re-fetch on repo change AND on re-selecting the same repo (the nonce
+  // bumps on every sidebar click, and selectRepo nulls the status).
   useEffect(() => {
     refresh();
-  }, [refresh]);
+  }, [refresh, refreshNonce]);
 
   const openBranchMenu = async () => {
     if (!branchMenuOpen) {

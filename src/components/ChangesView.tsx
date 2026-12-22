@@ -15,6 +15,7 @@ interface Props {
  */
 export default function ChangesView({ repo, onRefresh }: Props) {
   const status = useAppStore((s) => s.status);
+  const statusError = useAppStore((s) => s.statusError);
   const selectedFile = useAppStore((s) => s.selectedFile);
   const setSelectedFile = useAppStore((s) => s.setSelectedFile);
   const showToast = useAppStore((s) => s.showToast);
@@ -81,6 +82,11 @@ export default function ChangesView({ repo, onRefresh }: Props) {
 
   return (
     <div className="changes">
+      {statusError && (
+        <div className="status-error" title={statusError}>
+          Could not read repo status: {statusError}
+        </div>
+      )}
       <div className="changes-list">
         {staged.length > 0 && (
           <section>
