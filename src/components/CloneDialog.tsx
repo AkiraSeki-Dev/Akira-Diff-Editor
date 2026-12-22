@@ -9,6 +9,7 @@ import { git } from "../lib/git";
 import Modal from "./Modal";
 
 const BASE_DIR_KEY = "akira:lastBaseDir";
+const ORGS_KEY = "akira:orgs";
 
 type CloneTab = "github" | "url";
 
@@ -38,6 +39,26 @@ export default function CloneDialog() {
   const [filter, setFilter] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const [cloning, setCloning] = useState(false);
+  const [orgInput, setOrgInput] = useState("");
+
+  // Remember an org by name (for orgs whose private membership the API
+  // won't reveal), then re-fetch the list.
+  const addOrg = () => {
+    const slug = orgInput.trim();
+    if (!slug) return;
+    let saved: string[] = [];
+    try {
+      saved = JSON.parse(localStorage.getItem(ORGS_KEY) ?? "[]");
+    } catch {
+      /* ignore corrupt storage */
+    }
+    if (!saved.some((s) => s.toLowerCase() === slug.toLowerCase())) {
+      saved.push(slug);
+      localStorage.setItem(ORGS_KEY, JSON.stringify(saved));
+    }
+    setOrgInput("");
+    loadGhRepos();
+  };
 
   const loadGhRepos = async () => {
     if (!account?.token) {
@@ -70,19 +91,28 @@ export default function CloneDialog() {
       const map = new Map<string, GhRepo>();
       for (const r of own) map.set(r.full_name, toRepo(r));
 
-      // Orgs the user belongs to, then each org's repos (needs the
-      // read:org scope — silently skip if the token predates it).
-      let orgs: Array<{ login: string }> = [];
+      // Orgs the user belongs to. GitHub's API hides orgs with private
+      // membership from /user/orgs (even for members), so also merge in
+      // orgs the user added by name — remembered in localStorage.
+      const detected: string[] = [];
       try {
-        orgs = await api("/user/orgs?per_page=100");
+        const orgs = await api("/user/orgs?per_page=100");
+        detected.push(...orgs.map((o: any) => o.login as string));
       } catch {
-        /* token without read:org — list stays personal-only */
+        /* token without read:org — detection stays empty */
       }
+      let saved: string[] = [];
+      try {
+        saved = JSON.parse(localStorage.getItem(ORGS_KEY) ?? "[]");
+      } catch {
+        /* ignore corrupt storage */
+      }
+      const orgLogins = [...new Set([...saved, ...detected])];
       await Promise.all(
-        orgs.map(async (o) => {
+        orgLogins.map(async (login) => {
           try {
             const repos: any[] = await api(
-              `/orgs/${encodeURIComponent(o.login)}/repos?per_page=100`
+              `/orgs/${encodeURIComponent(login)}/repos?per_page=100`
             );
             for (const r of repos)
               if (!map.has(r.full_name)) map.set(r.full_name, toRepo(r));
@@ -201,6 +231,18 @@ export default function CloneDialog() {
                 title="Refresh"
               >
                 ⟳
+              </button>
+            </div>
+            <div className="clone-orgrow">
+              <input
+                className="text-input"
+                placeholder="Organization missing? Add it by name (e.g. ArmaWCS)"
+                value={orgInput}
+                onChange={(e) => setOrgInput(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && addOrg()}
+              />
+              <button className="btn btn-ghost" onClick={addOrg}>
+                Add
               </button>
             </div>
             <div className="gh-section-label">Your repositories</div>
