@@ -1,0 +1,330 @@
+/* ============================================================
+   AKIRA Github Desktop — layout & components
+   ============================================================ */
+
+.app {
+  display: flex;
+  height: 100vh;
+  background: var(--color-base);
+}
+
+.app-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* ---------- Buttons ---------- */
+
+.btn {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+  color: var(--color-text-primary);
+  padding: 8px 16px;
+  font-size: 13px;
+  font-weight: 500;
+  transition: background 0.15s ease, border-color 0.15s ease,
+    color 0.15s ease;
+}
+.btn:hover {
+  background: var(--color-border);
+}
+.btn-sm {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+.btn-primary {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: #fff;
+}
+.btn-primary:hover {
+  background: var(--color-accent-hover);
+  border-color: var(--color-accent-hover);
+}
+.btn-ghost {
+  background: transparent;
+}
+.btn-ghost:hover {
+  background: var(--color-surface-raised);
+}
+
+/* ---------- Sidebar ---------- */
+
+.sidebar {
+  width: 260px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-surface);
+  border-right: 1px solid var(--color-border);
+}
+
+.sidebar-brand {
+  padding: 20px 16px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-bottom: 1px solid var(--color-border);
+}
+.brand-wordmark {
+  height: 26px;
+  width: auto;
+}
+.brand-tag {
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  color: var(--color-text-tertiary);
+  font-weight: 500;
+}
+
+.sidebar-section {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 12px;
+  gap: 8px;
+}
+.sidebar-section-label {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-text-tertiary);
+  padding: 0 4px;
+}
+
+.repo-list {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 60px;
+}
+.repo-empty {
+  font-size: 12px;
+  color: var(--color-text-tertiary);
+  padding: 8px 4px;
+  line-height: 1.5;
+}
+.repo-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text-primary);
+  padding: 8px 10px;
+  font-size: 13px;
+  transition: background 0.12s ease;
+}
+.repo-item:hover {
+  background: var(--color-surface-raised);
+}
+.repo-item.active {
+  background: rgba(255, 69, 0, 0.14);
+  color: var(--color-accent-hover);
+}
+
+.repo-actions {
+  display: flex;
+  gap: 8px;
+}
+.repo-actions .btn {
+  flex: 1;
+  padding: 6px 8px;
+  font-size: 12px;
+}
+
+.sidebar-footer {
+  padding: 10px 16px;
+  font-size: 11px;
+  color: var(--color-text-tertiary);
+  border-top: 1px solid var(--color-border);
+}
+
+/* ---------- Welcome ---------- */
+
+.welcome {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.welcome-wordmark {
+  height: 64px;
+  width: auto;
+}
+.welcome-sub {
+  font-size: 12px;
+  letter-spacing: 0.3em;
+  color: var(--color-text-tertiary);
+  font-weight: 500;
+  margin-bottom: 28px;
+}
+.welcome-actions {
+  display: flex;
+  gap: 12px;
+}
+.welcome-meta {
+  margin-top: 32px;
+  font-size: 12px;
+  color: var(--color-text-tertiary);
+}
+
+/* ---------- Repo header ---------- */
+
+.repo-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+.repo-header-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.repo-name {
+  font-weight: 500;
+  font-size: 14px;
+}
+.branch-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--color-border);
+  border-radius: 20px;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  padding: 3px 12px 3px 8px;
+  transition: border-color 0.12s ease, color 0.12s ease;
+}
+.branch-chip:hover {
+  border-color: var(--color-accent);
+  color: var(--color-text-primary);
+}
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  margin: 0 auto;
+}
+.tab {
+  border: none;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  padding: 6px 16px;
+  border-radius: var(--radius-md);
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.tab:hover {
+  background: var(--color-surface-raised);
+}
+.tab.active {
+  color: var(--color-accent-hover);
+  background: rgba(255, 69, 0, 0.12);
+}
+.repo-header-right {
+  width: 90px;
+}
+
+/* ---------- Changes view ---------- */
+
+.changes {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.changes-list {
+  border-bottom: 1px solid var(--color-border);
+  max-height: 45%;
+  overflow-y: auto;
+}
+.changes-empty,
+.history-empty {
+  padding: 32px;
+  font-size: 13px;
+  color: var(--color-text-tertiary);
+  line-height: 1.7;
+}
+.changes-split {
+  flex: 1;
+  min-height: 0;
+}
+
+.commit-panel {
+  border-top: 1px solid var(--color-border);
+  background: var(--color-surface);
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.commit-message {
+  resize: none;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-base);
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  outline: none;
+  transition: border-color 0.12s ease;
+}
+.commit-message:focus {
+  border-color: var(--color-accent);
+}
+.commit-panel-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.commit-hint {
+  font-size: 11px;
+  color: var(--color-text-tertiary);
+}
+
+/* ---------- History view ---------- */
+
+.history {
+  flex: 1;
+  display: flex;
+}
+.history-empty {
+  margin: auto;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: center;
+}
+
+/* ---------- Toast ---------- */
+
+.toast {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-accent);
+  color: var(--color-text-primary);
+  font-size: 13px;
+  padding: 10px 20px;
+  border-radius: var(--radius-lg);
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.5);
+  z-index: 100;
+}

@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 470 150" role="img" aria-label="AKIRA">
+  <!-- Stylized AKIRA wordmark, recreated as SVG -->
+  <!-- A -->
+  <g fill="#FF4500">
+    <polygon points="10,132 34,132 54,18 30,18"/>
+    <polygon points="54,18 78,18 104,132 80,132"/>
+  </g>
+  <!-- K -->
+  <g fill="#FF4500">
+    <polygon points="120,132 144,132 160,18 136,18"/>
+    <polygon points="166,18 194,18 170,66 142,66"/>
+    <polygon points="156,76 182,76 210,132 184,132"/>
+  </g>
+  <!-- I -->
+  <g fill="#FF4500">
+    <polygon points="240,18 264,18 254,44 230,44"/>
+    <polygon points="226,52 250,52 272,132 248,132"/>
+  </g>
+  <!-- R -->
+  <g fill="#FF4500">
+    <polygon points="288,18 332,18 322,48 278,48"/>
+    <polygon points="306,56 332,56 364,132 338,132"/>
+  </g>
+  <!-- A -->
+  <g fill="#FF4500">
+    <polygon points="384,132 412,132 452,18 424,18"/>
+  </g>
+</svg>
