@@ -104,9 +104,6 @@ export default function RepoView({ repo }: { repo: Repo }) {
     }
   };
 
-  const syncSub =
-    lastSynced === null ? "Never synced" : `Last fetched ${timeAgo(lastSynced)}`;
-
   const aheadBehind =
     status && (status.ahead > 0 || status.behind > 0) ? (
       <span className="sync-label">
@@ -161,17 +158,19 @@ export default function RepoView({ repo }: { repo: Repo }) {
               </div>
             )}
           </div>
+          <span className="header-divider" />
           <button
             className="sync-fetch"
             onClick={fetchAndPull}
             disabled={busy !== null}
-            title="Fetch from origin and pull"
+            title={
+              lastSynced === null
+                ? "Fetch from origin and pull"
+                : `Fetch from origin and pull (last fetched ${timeAgo(lastSynced)})`
+            }
           >
             <span className="sync-fetch-icon">⟳</span>
-            <span className="sync-fetch-text">
-              <span className="sync-fetch-title">Fetch &amp; pull</span>
-              <span className="sync-fetch-sub">{syncSub}</span>
-            </span>
+            <span>Fetch</span>
           </button>
         </div>
 
