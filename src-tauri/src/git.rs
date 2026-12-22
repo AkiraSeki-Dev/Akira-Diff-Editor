@@ -100,16 +100,19 @@ fn url_decode(s: &str) -> String {
 
 #[tauri::command]
 pub(crate) fn open_url(url: String) -> Result<(), String> {
-    let spawn = if cfg!(target_os = "windows") {
-        // explorer.exe opens URLs in the default browser and takes the
-        // argument verbatim — no cmd.exe, so the '&' in the OAuth URL
-        // can't be parsed as a command separator (cmd truncated it at
-        // the first '&'; quoting made `start` treat it as a filename).
-        Command::new("explorer").arg(&url).spawn()
+    // Shell out to a browser for the OAuth URL. Both `cmd /C start`
+    // (splits on '&') and `explorer.exe <url>` (splits on '=') mangle
+    // query-string URLs, so use ShellExecuteW via the `opener` crate,
+    // which hands the string verbatim to the default browser.
+    if cfg!(target_os = "windows") {
+        opener::open(&url).map_err(|e| e.to_string())
     } else {
-        Command::new("xdg-open").arg(&url).spawn()
-    };
-    spawn.map(|_| ()).map_err(|e| e.to_string())
+        Command::new("xdg-open")
+            .arg(&url)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
 }
 
 /// Browser-based GitHub sign-in (loopback flow, same as VS Code).
@@ -173,7 +176,20 @@ fn oauth_login_inner(client_id: String) -> Result<String, String> {
                 let mut buf = [0u8; 2048];
                 let n = stream.read(&mut buf).unwrap_or(0);
                 let req = String::from_utf8_lossy(&buf[..n]).to_string();
-                oauth_debug(&format!("redirect: {}", req.lines().next().unwrap_or("???")));
+                let line = req.lines().next().unwrap_or("???");
+                let header = |name: &str| -> String {
+                    req.lines()
+                        .find_map(|l| {
+                            let (k, v) = l.split_once(':')?;
+                            (k.eq_ignore_ascii_case(name)).then(|| v.trim().to_string())
+                        })
+                        .unwrap_or_default()
+                };
+                oauth_debug(&format!(
+                    "redirect: {line} | referer: {} | ua: {}",
+                    header("referer"),
+                    header("user-agent")
+                ));
                 let target = req
                     .lines()
                     .next()
