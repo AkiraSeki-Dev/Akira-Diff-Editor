@@ -13,6 +13,7 @@ export default function Sidebar() {
   const activeRepoId = useAppStore((s) => s.activeRepoId);
   const selectRepo = useAppStore((s) => s.selectRepo);
   const addRepo = useAppStore((s) => s.addRepo);
+  const openAliasDialog = useAppStore((s) => s.openAliasDialog);
   const setCloneDialogOpen = useAppStore((s) => s.setCloneDialogOpen);
   const showToast = useAppStore((s) => s.showToast);
 
@@ -45,13 +46,23 @@ export default function Sidebar() {
             </div>
           ) : (
             repos.map((repo) => (
-              <button
+              <div
                 key={repo.id}
                 className={`repo-item ${repo.id === activeRepoId ? "active" : ""}`}
                 onClick={() => selectRepo(repo.id)}
               >
-                {displayAlias(repo)}
-              </button>
+                <span className="repo-item-label">{displayAlias(repo)}</span>
+                <button
+                  className="repo-item-more"
+                  title="Display name / remove"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openAliasDialog(repo.id);
+                  }}
+                >
+                  …
+                </button>
+              </div>
             ))
           )}
         </div>

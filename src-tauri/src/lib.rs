@@ -52,6 +52,8 @@ pub fn run() {
             git::git_remove_credentials,
             git::github_oauth_login,
             git::open_url,
+            repos::repos_load,
+            repos::repos_save,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

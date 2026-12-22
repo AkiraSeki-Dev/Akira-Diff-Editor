@@ -5,6 +5,7 @@ import Sidebar from "./components/Sidebar";
 import Welcome from "./components/Welcome";
 import RepoView from "./components/RepoView";
 import CloneDialog from "./components/CloneDialog";
+import AliasDialog from "./components/AliasDialog";
 import SettingsDialog from "./components/SettingsDialog";
 import Toast from "./components/Toast";
 
@@ -13,6 +14,11 @@ export default function App() {
   const activeRepoId = useAppStore((s) => s.activeRepoId);
   const theme = useAppStore((s) => s.theme);
   const activeRepo = repos.find((r) => r.id === activeRepoId);
+
+  // Restore the persisted repo list once on startup.
+  useEffect(() => {
+    useAppStore.getState().initRepos();
+  }, []);
 
   // Apply the persisted theme (or clear overrides) on startup and change.
   useEffect(() => {
@@ -35,6 +41,7 @@ export default function App() {
         {activeRepo ? <RepoView repo={activeRepo} /> : <Welcome />}
       </div>
       <CloneDialog />
+      <AliasDialog />
       <SettingsDialog />
       <Toast />
     </div>

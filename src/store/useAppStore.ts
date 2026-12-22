@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { RepoStatus, DiffLine } from "../lib/git";
+import { git } from "../lib/git";
 
 /**
  * A repository entry in the sidebar.
@@ -73,6 +74,7 @@ interface AppState {
   loading: boolean;
   busy: string | null;
   cloneDialogOpen: boolean;
+  aliasDialogRepoId: string | null;
   toast: string | null;
 
   accounts: Account[];
@@ -88,9 +90,16 @@ interface AppState {
   openSettings: (tab: "account" | "theme") => void;
   closeSettings: () => void;
 
+  initRepos: () => Promise<void>;
   selectRepo: (id: string | null) => void;
   addRepo: (repo: Repo) => void;
   removeRepo: (id: string) => void;
+  updateRepo: (
+    id: string,
+    patch: Partial<Pick<Repo, "name" | "aliasPrefix" | "aliasSuffix">>
+  ) => void;
+  openAliasDialog: (id: string) => void;
+  closeAliasDialog: () => void;
   setTab: (tab: Tab) => void;
   setStatus: (s: RepoStatus | null) => void;
   setSelectedFile: (p: string | null) => void;
@@ -103,6 +112,11 @@ interface AppState {
 
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
+/** Fire-and-forget write of the repo list to the backend JSON file. */
+function persistRepos(repos: Repo[]): void {
+  git.reposSave(repos).catch((e) => console.warn("reposSave failed", e));
+}
+
 export const useAppStore = create<AppState>((set) => ({
   repos: [],
   activeRepoId: null,
@@ -113,6 +127,7 @@ export const useAppStore = create<AppState>((set) => ({
   loading: false,
   busy: null,
   cloneDialogOpen: false,
+  aliasDialogRepoId: null,
   toast: null,
 
   accounts: loadJson<Account[]>(LS_ACCOUNTS, []),
@@ -154,6 +169,14 @@ export const useAppStore = create<AppState>((set) => ({
   openSettings: (tab) => set({ settingsOpen: true, settingsTab: tab }),
   closeSettings: () => set({ settingsOpen: false }),
 
+  initRepos: async () => {
+    try {
+      const repos = await git.reposLoad();
+      set({ repos });
+    } catch (e) {
+      console.warn("reposLoad failed", e);
+    }
+  },
   selectRepo: (id) =>
     set({
       activeRepoId: id,
@@ -163,17 +186,30 @@ export const useAppStore = create<AppState>((set) => ({
       diff: [],
     }),
   addRepo: (repo) =>
-    set((s) => ({
-      repos: s.repos.some((r) => r.id === repo.id)
-        ? s.repos
-        : [...s.repos, repo],
-    })),
+    set((s) => {
+      if (s.repos.some((r) => r.id === repo.id)) return {};
+      const repos = [...s.repos, repo];
+      persistRepos(repos);
+      return { repos };
+    }),
   removeRepo: (id) =>
-    set((s) => ({
-      repos: s.repos.filter((r) => r.id !== id),
-      activeRepoId: s.activeRepoId === id ? null : s.activeRepoId,
-      status: s.activeRepoId === id ? null : s.status,
-    })),
+    set((s) => {
+      const repos = s.repos.filter((r) => r.id !== id);
+      persistRepos(repos);
+      return {
+        repos,
+        activeRepoId: s.activeRepoId === id ? null : s.activeRepoId,
+        status: s.activeRepoId === id ? null : s.status,
+      };
+    }),
+  updateRepo: (id, patch) =>
+    set((s) => {
+      const repos = s.repos.map((r) => (r.id === id ? { ...r, ...patch } : r));
+      persistRepos(repos);
+      return { repos };
+    }),
+  openAliasDialog: (id) => set({ aliasDialogRepoId: id }),
+  closeAliasDialog: () => set({ aliasDialogRepoId: null }),
   setTab: (tab) => set({ activeTab: tab }),
   setStatus: (s) => set({ status: s }),
   setSelectedFile: (p) => set({ selectedFile: p, diff: [] }),

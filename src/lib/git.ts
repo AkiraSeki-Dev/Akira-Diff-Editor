@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { Repo } from "../store/useAppStore";
 
 /**
  * Typed wrappers around the Tauri git commands.
@@ -70,6 +71,8 @@ export const git = {
   oauthLogin: (clientId: string) =>
     invoke<string>("github_oauth_login", { clientId }),
   openUrl: (url: string) => invoke<void>("open_url", { url }),
+  reposLoad: () => invoke<Repo[]>("repos_load"),
+  reposSave: (repos: Repo[]) => invoke<void>("repos_save", { repos }),
 };
 
 /** App identity from the Tauri backend (IPC health check). */

@@ -116,15 +116,16 @@
   line-height: 1.5;
 }
 .repo-item {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   width: 100%;
-  text-align: left;
-  border: none;
   border-radius: var(--radius-md);
   background: transparent;
   color: var(--color-text-primary);
   padding: 8px 10px;
   font-size: 13px;
+  cursor: pointer;
   transition: background 0.12s ease;
 }
 .repo-item:hover {
@@ -133,6 +134,31 @@
 .repo-item.active {
   background: rgba(255, 69, 0, 0.14);
   color: var(--color-accent-hover);
+}
+.repo-item-label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.repo-item-more {
+  visibility: hidden;
+  flex-shrink: 0;
+  border: none;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: 15px;
+  line-height: 1;
+  padding: 2px 7px;
+  border-radius: var(--radius-md);
+}
+.repo-item:hover .repo-item-more {
+  visibility: visible;
+}
+.repo-item-more:hover {
+  background: var(--color-border);
+  color: var(--color-text-primary);
 }
 
 .repo-actions {
@@ -828,6 +854,42 @@
 }
 .token-details .field-label:first-of-type {
   margin-top: 0;
+}
+
+/* ---------- Alias dialog ---------- */
+
+.alias-preview-row {
+  display: flex;
+  align-items: baseline;
+  padding: 9px 12px;
+  background: var(--color-base);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  font-family: var(--font-mono);
+  font-size: 14px;
+}
+.alias-part.alias-name {
+  color: var(--color-text-primary);
+  font-weight: 500;
+}
+.alias-part.alias-prefix,
+.alias-part.alias-suffix {
+  color: var(--color-accent);
+}
+.alias-hint {
+  margin-left: auto;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  color: var(--color-text-tertiary);
+}
+.alias-actions {
+  justify-content: space-between;
+}
+.alias-remove {
+  color: var(--color-danger);
+}
+.alias-remove:hover {
+  background: rgba(248, 81, 73, 0.12);
 }
 
 .account-card {
