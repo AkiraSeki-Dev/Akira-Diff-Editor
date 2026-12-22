@@ -147,7 +147,9 @@ fn oauth_login_inner(client_id: String) -> Result<String, String> {
     let port = CALLBACK_PORT;
 
     let url = format!(
-        "https://github.com/login/oauth/authorize?client_id={}&redirect_uri=http://127.0.0.1:{}/callback&scope=repo&state=akira",
+        // read:org is required for the API to resolve org membership
+        // (without it, org repos never appear in /user/repos).
+        "https://github.com/login/oauth/authorize?client_id={}&redirect_uri=http://127.0.0.1:{}/callback&scope=repo%2Cread:org&state=akira",
         client_id, port
     );
     oauth_debug(&format!("client_id={client_id} authorize_url={url}"));

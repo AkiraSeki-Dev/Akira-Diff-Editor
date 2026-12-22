@@ -46,30 +46,53 @@ export default function CloneDialog() {
     }
     setGhRepos(null);
     setGhError(null);
-    try {
-      const res = await fetch(
-        "https://api.github.com/user/repos?per_page=100&sort=full_name",
-        {
-          headers: {
-            Authorization: `token ${account.token}`,
-            Accept: "application/vnd.github+json",
-          },
-        }
-      );
+    const api = async (path: string): Promise<any[]> => {
+      const res = await fetch(`https://api.github.com${path}`, {
+        headers: {
+          Authorization: `token ${account.token}`,
+          Accept: "application/vnd.github+json",
+        },
+      });
       if (!res.ok) throw new Error(`GitHub API ${res.status}`);
-      const data: Array<{
-        full_name: string;
-        name: string;
-        private: boolean;
-        clone_url: string;
-      }> = await res.json();
+      return res.json();
+    };
+    const toRepo = (r: any): GhRepo => ({
+      full: r.full_name,
+      name: r.name,
+      isPrivate: r.private,
+      cloneUrl: r.clone_url,
+    });
+    try {
+      // Own + collaborator + org-member repos in one call.
+      const own: any[] = await api(
+        "/user/repos?per_page=100&affiliation=owner,collaborator,organization_member"
+      );
+      const map = new Map<string, GhRepo>();
+      for (const r of own) map.set(r.full_name, toRepo(r));
+
+      // Orgs the user belongs to, then each org's repos (needs the
+      // read:org scope — silently skip if the token predates it).
+      let orgs: Array<{ login: string }> = [];
+      try {
+        orgs = await api("/user/orgs?per_page=100");
+      } catch {
+        /* token without read:org — list stays personal-only */
+      }
+      await Promise.all(
+        orgs.map(async (o) => {
+          try {
+            const repos: any[] = await api(
+              `/orgs/${encodeURIComponent(o.login)}/repos?per_page=100`
+            );
+            for (const r of repos)
+              if (!map.has(r.full_name)) map.set(r.full_name, toRepo(r));
+          } catch {
+            /* ignore orgs the token can't read */
+          }
+        })
+      );
       setGhRepos(
-        data.map((r) => ({
-          full: r.full_name,
-          name: r.name,
-          isPrivate: r.private,
-          cloneUrl: r.clone_url,
-        }))
+        [...map.values()].sort((a, b) => a.full.localeCompare(b.full))
       );
     } catch (e) {
       setGhError(String(e));
