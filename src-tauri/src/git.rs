@@ -63,6 +63,197 @@ fn arg(s: &str) -> String {
     s.to_string()
 }
 
+fn url_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'+' => {
+                out.push(b' ');
+                i += 1;
+            }
+            b'%' if i + 2 < b.len() => {
+                let h = (b[i + 1] as char).to_digit(16);
+                let l = (b[i + 2] as char).to_digit(16);
+                match (h, l) {
+                    (Some(h), Some(l)) => {
+                        out.push((h * 16 + l) as u8);
+                        i += 3;
+                    }
+                    _ => {
+                        out.push(b[i]);
+                        i += 1;
+                    }
+                }
+            }
+            c => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+// ---------- browser sign-in (GitHub OAuth loopback flow) ----------
+
+#[tauri::command]
+pub(crate) fn open_url(url: String) -> Result<(), String> {
+    let spawn = if cfg!(target_os = "windows") {
+        Command::new("cmd").args(["/C", "start", "", &url]).spawn()
+    } else {
+        Command::new("xdg-open").arg(&url).spawn()
+    };
+    spawn.map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// Browser-based GitHub sign-in (loopback flow, same as VS Code).
+/// Opens the system browser on github.com, catches the redirect on a
+/// local port, exchanges the code for an access token. Blocks up to 4 min.
+#[tauri::command]
+pub(crate) async fn github_oauth_login(client_id: String) -> Result<String, String> {
+    // Sync Tauri commands run on the main thread and would freeze the UI
+    // for the whole browser wait — do the blocking work off-main.
+    tauri::async_runtime::spawn_blocking(move || oauth_login_inner(client_id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn oauth_debug(msg: &str) {
+    use std::io::Write;
+    let p = std::env::temp_dir().join("akira-oauth-debug.log");
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&p)
+    {
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let _ = writeln!(f, "[{ts}] {msg}");
+    }
+}
+
+fn oauth_login_inner(client_id: String) -> Result<String, String> {
+    use std::io::{Read, Write};
+
+    // Must exactly match the redirect URI registered on the OAuth App
+    // (GitHub does not apply the any-port loopback rule for OAuth Apps).
+    const CALLBACK_PORT: u16 = 8080;
+    let listener = std::net::TcpListener::bind(("127.0.0.1", CALLBACK_PORT))
+        .map_err(|e| format!("Port {CALLBACK_PORT} is busy — close whatever is using it and retry ({e})"))?;
+    let port = CALLBACK_PORT;
+
+    let url = format!(
+        "https://github.com/login/oauth/authorize?client_id={}&redirect_uri=http://127.0.0.1:{}/callback&scope=repo&state=akira",
+        client_id, port
+    );
+    oauth_debug(&format!("client_id={client_id} authorize_url={url}"));
+    open_url(url)?;
+
+    let _ = listener.set_nonblocking(true);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(240);
+    let mut outcome: Option<Result<String, String>> = None;
+    while outcome.is_none() {
+        if std::time::Instant::now() > deadline {
+            outcome = Some(Err("Timed out waiting for the browser sign-in".into()));
+            continue;
+        }
+        match listener.accept() {
+            Ok((mut stream, _)) => {
+                let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+                let mut buf = [0u8; 2048];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                oauth_debug(&format!("redirect: {}", req.lines().next().unwrap_or("???")));
+                let target = req
+                    .lines()
+                    .next()
+                    .and_then(|l| l.split_whitespace().nth(1))
+                    .unwrap_or("");
+                let mut code: Option<String> = None;
+                let mut err: Option<String> = None;
+                if let Some(q) = target.split('?').nth(1) {
+                    for kv in q.split('&') {
+                        if let Some(v) = kv.strip_prefix("code=") {
+                            code = Some(v.to_string());
+                        } else if let Some(v) = kv.strip_prefix("error_description=") {
+                            err = Some(url_decode(v));
+                        } else if let Some(v) = kv.strip_prefix("error=") {
+                            err.get_or_insert_with(|| v.to_string());
+                        }
+                    }
+                }
+                let (title, msg) = match (&code, &err) {
+                    (Some(_), _) => (
+                        "Sign-in complete",
+                        "You can close this tab and return to AKIRA Github Desktop.",
+                    ),
+                    (_, Some(e)) => ("Sign-in failed", e.as_str()),
+                    _ => ("Sign-in failed", "No code received."),
+                };
+                let body = format!(
+                    "<!doctype html><html><body style=\"font-family:sans-serif;background:#101010;color:#ddd;text-align:center;padding-top:90px\"><h3>{}</h3><p>{}</p></body></html>",
+                    title, msg
+                );
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = stream.write_all(resp.as_bytes());
+                outcome = Some(match code {
+                    Some(c) => Ok(c),
+                    None => Err(err.unwrap_or_else(|| "Browser sign-in failed".into())),
+                });
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                std::thread::sleep(std::time::Duration::from_millis(150));
+            }
+            Err(_) => outcome = Some(Err("Local sign-in listener closed".into())),
+        }
+    }
+
+    let code = outcome
+        .take()
+        .unwrap_or(Err("Browser sign-in failed".into()))?;
+
+    // New-platform OAuth apps require the client secret for the token
+    // exchange. Personal app — keep this repo private.
+    const GITHUB_CLIENT_SECRET: &str = "f46ab736f0191acd895e3d48967e0f196205593f";
+    let body = format!(
+        "client_id={}&client_secret={}&code={}&redirect_uri=http%3A%2F%2F127.0.0.1%3A{}%2Fcallback&grant_type=authorization_code",
+        client_id, GITHUB_CLIENT_SECRET, code, port
+    );
+    let resp = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(30))
+        .build()
+        .map_err(|e| e.to_string())?
+        .post("https://github.com/login/oauth/access_token")
+        .header("Accept", "application/json")
+        .header("Content-Type", "application/x-www-form-urlencoded")
+        .body(body)
+        .send()
+        .map_err(|e| e.to_string())?;
+    let resp_text = resp.text().map_err(|e| e.to_string())?;
+    oauth_debug(&format!("token_response: {resp_text}"));
+    let token: serde_json::Value = serde_json::from_str(&resp_text).map_err(|e| e.to_string())?;
+    if let Some(e) = token
+        .get("error_description")
+        .or_else(|| token.get("error"))
+        .and_then(|v| v.as_str())
+    {
+        return Err(e.to_string());
+    }
+    token
+        .get("access_token")
+        .and_then(|v| v.as_str())
+        .map(String::from)
+        .ok_or_else(|| "GitHub did not return an access token".into())
+}
+
 // ---------- types ----------
 
 #[derive(Serialize, Clone)]

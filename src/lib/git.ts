@@ -67,6 +67,9 @@ export const git = {
     invoke<void>("git_save_credentials", { user, token }),
   removeCredentials: (user: string) =>
     invoke<void>("git_remove_credentials", { user }),
+  oauthLogin: (clientId: string) =>
+    invoke<string>("github_oauth_login", { clientId }),
+  openUrl: (url: string) => invoke<void>("open_url", { url }),
 };
 
 /** App identity from the Tauri backend (IPC health check). */

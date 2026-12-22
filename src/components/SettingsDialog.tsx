@@ -13,6 +13,9 @@ interface GitHubUser {
   avatar_url: string;
 }
 
+/** AKIRA's registered GitHub OAuth App (public id, not a secret). */
+const GITHUB_CLIENT_ID = "Ov23li323CnktACszXcJ";
+
 export default function SettingsDialog() {
   const open = useAppStore((s) => s.settingsOpen);
   const tab = useAppStore((s) => s.settingsTab);
@@ -64,6 +67,40 @@ function AccountTab() {
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [showList, setShowList] = useState(false);
+
+  const browserSignIn = async () => {
+    setBusy(true);
+    try {
+      // Rust opens the system browser, waits for the github.com redirect,
+      // and exchanges the code for a token — blocks until done or timeout.
+      const token = await git.oauthLogin(GITHUB_CLIENT_ID);
+      const res = await fetch("https://api.github.com/user", {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/vnd.github+json",
+        },
+      });
+      if (!res.ok) {
+        throw new Error(`verification failed (${res.status})`);
+      }
+      const data = (await res.json()) as GitHubUser;
+      const account: Account = {
+        id: data.login,
+        login: data.login,
+        name: data.name ?? data.login,
+        avatarUrl: data.avatar_url,
+        token,
+      };
+      await git.saveCredentials(account.login, account.token);
+      signIn(account);
+      close();
+      showToast(`Signed in as ${account.login}`);
+    } catch (e) {
+      showToast(`Sign-in failed: ${String(e).replace(/^Error: /, "")}`);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const verifyAndSignIn = async () => {
     if (!login.trim() || !token.trim()) {
@@ -188,34 +225,46 @@ function AccountTab() {
   return (
     <div className="settings-body">
       <div className="settings-hint">
-        Sign in with a GitHub personal access token to verify your account and
-        enable push / pull. Tokens are stored in <code>~/.git-credentials</code>{" "}
-        (git's standard <code>store</code> helper).
+        Sign in with your normal GitHub account. Your browser opens on
+        github.com — approve once and you're in.
       </div>
-      <label className="field-label">Username</label>
-      <input
-        className="text-input"
-        value={login}
-        onChange={(e) => setLogin(e.target.value)}
-        placeholder="your-github-username"
-        autoFocus
-      />
-      <label className="field-label">Personal access token</label>
-      <input
-        className="text-input"
-        type="password"
-        value={token}
-        onChange={(e) => setToken(e.target.value)}
-        placeholder="ghp_…"
-        onKeyDown={(e) => e.key === "Enter" && verifyAndSignIn()}
-      />
       <button
         className="btn btn-primary"
-        onClick={verifyAndSignIn}
+        onClick={browserSignIn}
         disabled={busy}
       >
-        {busy ? "Verifying…" : "Verify & sign in"}
+        {busy ? "Waiting for your browser…" : "Sign in with GitHub"}
       </button>
+      <details className="token-details">
+        <summary>Use a personal access token instead</summary>
+        <label className="field-label">Username</label>
+        <input
+          className="text-input"
+          value={login}
+          onChange={(e) => setLogin(e.target.value)}
+          placeholder="your-github-username"
+        />
+        <label className="field-label">Personal access token</label>
+        <input
+          className="text-input"
+          type="password"
+          value={token}
+          onChange={(e) => setToken(e.target.value)}
+          placeholder="ghp_…"
+          onKeyDown={(e) => e.key === "Enter" && verifyAndSignIn()}
+        />
+        <button
+          className="btn btn-ghost btn-sm"
+          onClick={verifyAndSignIn}
+          disabled={busy}
+        >
+          {busy ? "Verifying…" : "Verify & sign in"}
+        </button>
+        <div className="settings-hint">
+          Stored in <code>~/.git-credentials</code> (git's standard{" "}
+          <code>store</code> helper).
+        </div>
+      </details>
     </div>
   );
 }
