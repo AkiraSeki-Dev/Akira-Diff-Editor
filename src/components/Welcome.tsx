@@ -1,4 +1,4 @@
-import wordmark from "../assets/akira-logo.png";
+import wordmark from "../assets/akira-logo-brand.png";
 import { useAppStore } from "../store/useAppStore";
 import { appInfo } from "../lib/git";
 import { useEffect, useState } from "react";

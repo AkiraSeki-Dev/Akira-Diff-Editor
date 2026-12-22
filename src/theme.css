@@ -6,9 +6,9 @@
 :root {
   /* Brand */
   --color-base: #101010;
-  --color-accent: #ff4500;
-  --color-accent-hover: #ff5f24;
-  --color-accent-active: #e03d00;
+  --color-accent: #ff3300;
+  --color-accent-hover: #ff4d1a;
+  --color-accent-active: #d92b00;
 
   /* Surfaces (derived from base) */
   --color-surface: #1a1a1a;
