@@ -101,7 +101,12 @@ fn url_decode(s: &str) -> String {
 #[tauri::command]
 pub(crate) fn open_url(url: String) -> Result<(), String> {
     let spawn = if cfg!(target_os = "windows") {
-        Command::new("cmd").args(["/C", "start", "", &url]).spawn()
+        // The URL contains '&', which cmd.exe treats as a command
+        // separator — without quotes the URL gets truncated at the
+        // first '&' and GitHub never sees scope/redirect_uri/state.
+        Command::new("cmd")
+            .args(["/C", "start", "", &format!("\"{url}\"")])
+            .spawn()
     } else {
         Command::new("xdg-open").arg(&url).spawn()
     };
