@@ -20,7 +20,8 @@ export default function ChangesView({ repo, onRefresh }: Props) {
   const showToast = useAppStore((s) => s.showToast);
   const setBusy = useAppStore((s) => s.setBusy);
 
-  const [message, setMessage] = useState("");
+  const [summary, setSummary] = useState("");
+  const [description, setDescription] = useState("");
   const [committing, setCommitting] = useState(false);
 
   const files = status?.files ?? [];
@@ -56,15 +57,18 @@ export default function ChangesView({ repo, onRefresh }: Props) {
   };
 
   const commit = async () => {
-    if (!message.trim()) {
+    if (!summary.trim()) {
       showToast("Write a commit message first");
       return;
     }
+    const desc = description.trim();
+    const fullMessage = desc ? `${summary.trim()}\n\n${desc}` : summary.trim();
     setCommitting(true);
     setBusy("Committing…");
     try {
-      await git.commit(repo.path, message.trim());
-      setMessage("");
+      await git.commit(repo.path, fullMessage);
+      setSummary("");
+      setDescription("");
       showToast("Committed");
       onRefresh();
     } catch (e) {
@@ -123,12 +127,19 @@ export default function ChangesView({ repo, onRefresh }: Props) {
       </div>
 
       <div className="commit-panel">
+        <input
+          className="commit-summary"
+          value={summary}
+          onChange={(e) => setSummary(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && commit()}
+          placeholder={`Summary (required) — commit ${staged.length} staged file${staged.length === 1 ? "" : "s"}`}
+        />
         <textarea
           className="commit-message"
-          rows={3}
-          value={message}
-          onChange={(e) => setMessage(e.target.value)}
-          placeholder={`Summary (required) — commit ${staged.length} staged file${staged.length === 1 ? "" : "s"}`}
+          rows={2}
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          placeholder="Description (optional)"
         />
         <div className="commit-panel-actions">
           <span className="commit-hint">

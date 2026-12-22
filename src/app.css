@@ -322,8 +322,10 @@
   min-height: 0;
 }
 .changes-list {
-  border-bottom: 1px solid var(--color-border);
-  max-height: 45%;
+  /* Fills the pane so the commit box stays pinned to the bottom
+     (mirrors GitHub Desktop's left column). */
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
 }
 .changes-empty,
@@ -346,8 +348,8 @@
   flex-direction: column;
   gap: 10px;
 }
+.commit-summary,
 .commit-message {
-  resize: none;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background: var(--color-base);
@@ -355,10 +357,23 @@
   font-size: 13px;
   line-height: 1.5;
   outline: none;
+  color: var(--color-text-primary);
+  font-family: var(--font-sans);
   transition: border-color 0.12s ease;
 }
+.commit-summary {
+  flex-shrink: 0;
+}
+.commit-message {
+  resize: none;
+}
+.commit-summary:focus,
 .commit-message:focus {
   border-color: var(--color-accent);
+}
+.commit-summary::placeholder,
+.commit-message::placeholder {
+  color: var(--color-text-tertiary);
 }
 .commit-panel-actions {
   display: flex;
