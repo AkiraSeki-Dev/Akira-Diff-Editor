@@ -258,7 +258,8 @@
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 10px 16px;
+  /* No left padding — the header box should sit flush with the pane below. */
+  padding: 10px 16px 10px 0;
   border-bottom: 1px solid var(--color-border);
   background: var(--color-surface);
 }
@@ -267,10 +268,10 @@
   display: flex;
   align-items: stretch;
   border: 1px solid var(--color-border);
-  border-radius: 8px;
+  /* Square corners, like the GitHub Desktop header sections. */
   overflow: hidden;
-  /* Same width as the left pane below, so the box ends at the divider. */
-  width: calc(420px - 16px);
+  /* Full width of the left pane below — flush on both sides. */
+  width: 420px;
   flex-shrink: 0;
 }
 .header-btn {
