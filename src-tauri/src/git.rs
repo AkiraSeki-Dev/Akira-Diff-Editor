@@ -101,12 +101,11 @@ fn url_decode(s: &str) -> String {
 #[tauri::command]
 pub(crate) fn open_url(url: String) -> Result<(), String> {
     let spawn = if cfg!(target_os = "windows") {
-        // The URL contains '&', which cmd.exe treats as a command
-        // separator — without quotes the URL gets truncated at the
-        // first '&' and GitHub never sees scope/redirect_uri/state.
-        Command::new("cmd")
-            .args(["/C", "start", "", &format!("\"{url}\"")])
-            .spawn()
+        // explorer.exe opens URLs in the default browser and takes the
+        // argument verbatim — no cmd.exe, so the '&' in the OAuth URL
+        // can't be parsed as a command separator (cmd truncated it at
+        // the first '&'; quoting made `start` treat it as a filename).
+        Command::new("explorer").arg(&url).spawn()
     } else {
         Command::new("xdg-open").arg(&url).spawn()
     };
