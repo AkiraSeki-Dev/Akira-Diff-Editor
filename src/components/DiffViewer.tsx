@@ -55,6 +55,12 @@ export default function DiffViewer({ repo, path, onRefresh }: Props) {
   // Line numbers selected for discard.
   const [selAdd, setSelAdd] = useState<Set<number>>(new Set());
   const [selDel, setSelDel] = useState<Set<number>>(new Set());
+  // Hover preview: a single line (line-number box) or a whole block
+  // (far-left edge strip), GitHub Desktop style.
+  const [hover, setHover] = useState<{
+    side: "add" | "del";
+    lines: Set<number>;
+  } | null>(null);
 
   const leftRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
@@ -95,6 +101,7 @@ export default function DiffViewer({ repo, path, onRefresh }: Props) {
       setHunkIdx(-1);
       setSelAdd(new Set());
       setSelDel(new Set());
+      setHover(null);
     } catch (e) {
       showToast(`Could not load diff: ${String(e)}`);
     } finally {
@@ -225,6 +232,29 @@ export default function DiffViewer({ repo, path, onRefresh }: Props) {
       const s = new Set(prev);
       if (s.has(n)) s.delete(n);
       else s.add(n);
+      return s;
+    };
+    if (side === "add") setSelAdd(up);
+    else setSelDel(up);
+  };
+
+  /** Maximal run of consecutive changed line numbers containing `n`. */
+  const blockOf = (set: Set<number>, n: number): Set<number> => {
+    const out = new Set<number>([n]);
+    for (let x = n + 1; set.has(x); x++) out.add(x);
+    for (let x = n - 1; set.has(x); x--) out.add(x);
+    return out;
+  };
+
+  /** Toggle a whole block: all selected -> clear, otherwise select. */
+  const toggleBlock = (side: "add" | "del", block: Set<number>) => {
+    const up = (prev: Set<number>) => {
+      const all = [...block].every((n) => prev.has(n));
+      const s = new Set(prev);
+      for (const n of block) {
+        if (all) s.delete(n);
+        else s.add(n);
+      }
       return s;
     };
     if (side === "add") setSelAdd(up);
@@ -411,12 +441,14 @@ export default function DiffViewer({ repo, path, onRefresh }: Props) {
               {oldLines.map((t, i) => {
                 const isDel = delLines.has(i + 1);
                 const isSel = selDel.has(i + 1);
+                const isHov =
+                  hover?.side === "del" && hover.lines.has(i + 1);
                 return (
                   <div
                     key={i}
                     className={`diff-row ${isDel ? "del clickable" : ""} ${
                       isSel ? "sel" : ""
-                    }`}
+                    } ${isHov ? "hov" : ""}`}
                     onClick={isDel ? () => toggleSel("del", i + 1) : undefined}
                     title={
                       isDel
@@ -424,7 +456,38 @@ export default function DiffViewer({ repo, path, onRefresh }: Props) {
                         : undefined
                     }
                   >
-                    <span className="diff-ln">{i + 1}</span>
+                    {isDel && (
+                      <span
+                        className="diff-edge"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleBlock("del", blockOf(delLines, i + 1));
+                        }}
+                        onMouseEnter={() =>
+                          setHover({
+                            side: "del",
+                            lines: blockOf(delLines, i + 1),
+                          })
+                        }
+                        onMouseLeave={() => setHover(null)}
+                        title="Click to select the whole block of changed lines"
+                      />
+                    )}
+                    <span
+                      className={`diff-ln ${isDel ? "ln-click" : ""}`}
+                      onMouseEnter={
+                        isDel
+                          ? () =>
+                              setHover({
+                                side: "del",
+                                lines: new Set([i + 1]),
+                              })
+                          : undefined
+                      }
+                      onMouseLeave={isDel ? () => setHover(null) : undefined}
+                    >
+                      {i + 1}
+                    </span>
                     <span className="diff-text">
                       {isDel ? "- " : "  "}
                       {t}
@@ -446,18 +509,46 @@ export default function DiffViewer({ repo, path, onRefresh }: Props) {
               {newLines.map((t, i) => {
                 const isAdd = addLines.has(i + 1);
                 const isSel = selAdd.has(i + 1);
+                const isHov =
+                  hover?.side === "add" && hover.lines.has(i + 1);
                 return (
                   <div
                     key={i}
                     className={`diff-row ${isAdd ? "add" : ""} ${
                       flashLine === i + 1 ? "flash" : ""
-                    } ${isSel ? "sel" : ""}`}
+                    } ${isSel ? "sel" : ""} ${isHov ? "hov" : ""}`}
                   >
+                    {isAdd && (
+                      <span
+                        className="diff-edge"
+                        onClick={() =>
+                          toggleBlock("add", blockOf(addLines, i + 1))
+                        }
+                        onMouseEnter={() =>
+                          setHover({
+                            side: "add",
+                            lines: blockOf(addLines, i + 1),
+                          })
+                        }
+                        onMouseLeave={() => setHover(null)}
+                        title="Click to select the whole block of changed lines"
+                      />
+                    )}
                     <span
                       className={`diff-ln ${isAdd ? "ln-click" : ""}`}
                       onClick={
                         isAdd ? () => toggleSel("add", i + 1) : undefined
                       }
+                      onMouseEnter={
+                        isAdd
+                          ? () =>
+                              setHover({
+                                side: "add",
+                                lines: new Set([i + 1]),
+                              })
+                          : undefined
+                      }
+                      onMouseLeave={isAdd ? () => setHover(null) : undefined}
                       title={
                         isAdd
                           ? "Click to select — discarding removes this line"

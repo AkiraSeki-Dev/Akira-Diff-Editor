@@ -883,6 +883,32 @@
 .diff-row.sel .diff-text {
   color: var(--color-text-primary);
 }
+/* Far-left edge strip: hover previews / click toggles a whole block of
+   contiguous changed lines. */
+.diff-edge {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 10px;
+  cursor: pointer;
+  pointer-events: auto;
+  z-index: 3;
+}
+/* Hover previews (single line or block). */
+.diff-row.hov {
+  background: color-mix(in srgb, var(--color-accent) 18%, transparent);
+}
+.diff-row.hov .diff-ln {
+  background: transparent;
+}
+.diff-row.hov .diff-text {
+  color: var(--color-text-primary);
+}
+/* Hover over an already-selected line — stronger so the state change reads. */
+.diff-row.sel.hov {
+  background: color-mix(in srgb, var(--color-accent) 45%, transparent);
+}
 .diff-text {
   white-space: pre;
   tab-size: 4;
