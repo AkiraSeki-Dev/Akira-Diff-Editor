@@ -9,6 +9,19 @@ import {
 } from "../store/useAppStore";
 import { git } from "../lib/git";
 import { svn } from "../lib/svn";
+import PromptDialog from "./PromptDialog";
+
+// Collapsed sidebar groups (localStorage, survives restarts).
+const LS_COLLAPSED = "akira:sbCollapsed";
+function loadCollapsed(): Record<string, boolean> {
+  try {
+    const raw = localStorage.getItem(LS_COLLAPSED);
+    const v = raw ? JSON.parse(raw) : {};
+    return v && typeof v === "object" ? v : {};
+  } catch {
+    return {};
+  }
+}
 
 export default function Sidebar() {
   const repos = useAppStore((s) => s.repos);
@@ -23,6 +36,56 @@ export default function Sidebar() {
     y: number;
     repo: Repo;
   } | null>(null);
+  const updateRepo = useAppStore((s) => s.updateRepo);
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>(
+    loadCollapsed
+  );
+  // Repo waiting for a new-folder name (context menu → New folder…).
+  const [newFolderFor, setNewFolderFor] = useState<Repo | null>(null);
+
+  const toggleGroup = (name: string) =>
+    setCollapsed((prev) => {
+      const next = { ...prev, [name]: !prev[name] };
+      localStorage.setItem(LS_COLLAPSED, JSON.stringify(next));
+      return next;
+    });
+
+  // Slack-style groups: categories in first-seen order, unfiled repos
+  // render on their own.
+  const groups: { name: string; repos: Repo[] }[] = [];
+  for (const r of repos) {
+    if (!r.category) continue;
+    let g = groups.find((x) => x.name === r.category);
+    if (!g) {
+      g = { name: r.category, repos: [] };
+      groups.push(g);
+    }
+    g.repos.push(r);
+  }
+  const loose = repos.filter((r) => !r.category);
+
+  const renderRepo = (repo: Repo, nested: boolean) => (
+    <div
+      key={repo.id}
+      className={`repo-item${nested ? " nested" : ""} ${
+        repo.id === activeRepoId ? "active" : ""
+      }`}
+      onClick={() => selectRepo(repo.id)}
+      onContextMenu={(e) => openRepoCtxMenu(e, repo)}
+    >
+      <span className="repo-item-label">{displayAlias(repo)}</span>
+      <button
+        className="repo-item-more"
+        title="Display name / remove"
+        onClick={(e) => {
+          e.stopPropagation();
+          openAliasDialog(repo.id);
+        }}
+      >
+        …
+      </button>
+    </div>
+  );
 
   // Close the repo context menu on any click / Escape / blur.
   useEffect(() => {
@@ -85,26 +148,30 @@ export default function Sidebar() {
               No repositories yet. Open or clone one to get started.
             </div>
           ) : (
-            repos.map((repo) => (
-              <div
-                key={repo.id}
-                className={`repo-item ${repo.id === activeRepoId ? "active" : ""}`}
-                onClick={() => selectRepo(repo.id)}
-                onContextMenu={(e) => openRepoCtxMenu(e, repo)}
-              >
-                <span className="repo-item-label">{displayAlias(repo)}</span>
-                <button
-                  className="repo-item-more"
-                  title="Display name / remove"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    openAliasDialog(repo.id);
-                  }}
-                >
-                  …
-                </button>
-              </div>
-            ))
+            <>
+              {groups.map((g) => (
+                <div key={g.name}>
+                  <div
+                    className="repo-group-header"
+                    title="Collapse / expand"
+                    onClick={() => toggleGroup(g.name)}
+                  >
+                    <span className="repo-group-icon">≡</span>
+                    <span className="repo-group-name">{g.name}</span>
+                    <span
+                      className={`repo-group-caret${
+                        collapsed[g.name] ? " collapsed" : ""
+                      }`}
+                    >
+                      ▾
+                    </span>
+                  </div>
+                  {!collapsed[g.name] &&
+                    g.repos.map((repo) => renderRepo(repo, true))}
+                </div>
+              ))}
+              {loose.map((repo) => renderRepo(repo, false))}
+            </>
           )}
         </div>
         <div className="repo-actions">
@@ -139,7 +206,61 @@ export default function Sidebar() {
           >
             Open in File Explorer
           </button>
+          <div className="ctx-menu-sep" />
+          {groups
+            .map((g) => g.name)
+            .filter((n) => n !== ctxRepo.repo.category)
+            .map((n) => (
+              <button
+                key={n}
+                className="ctx-menu-item"
+                onClick={() => {
+                  updateRepo(ctxRepo.repo.id, { category: n });
+                  setCtxRepo(null);
+                }}
+              >
+                Move to {n}
+              </button>
+            ))}
+          <button
+            className="ctx-menu-item"
+            onClick={() => {
+              setNewFolderFor(ctxRepo.repo);
+              setCtxRepo(null);
+            }}
+          >
+            New folder…
+          </button>
+          {ctxRepo.repo.category && (
+            <button
+              className="ctx-menu-item"
+              onClick={() => {
+                updateRepo(ctxRepo.repo.id, { category: undefined });
+                setCtxRepo(null);
+              }}
+            >
+              Remove from folder
+            </button>
+          )}
         </div>
+      )}
+
+      {newFolderFor && (
+        <PromptDialog
+          title="New folder"
+          message={`Put “${displayAlias(newFolderFor)}” into a new folder`}
+          input={{
+            placeholder: "Folder name (e.g. Arma4)",
+            submitLabel: "Create",
+            validate: (v: string) =>
+              v.trim() ? null : "Folder name cannot be empty",
+          }}
+          onResolve={(name) => {
+            updateRepo(newFolderFor.id, { category: name.trim() });
+            setNewFolderFor(null);
+          }}
+          onClose={() => setNewFolderFor(null)}
+        />
       )}
     </aside>
   );

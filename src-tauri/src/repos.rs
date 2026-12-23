@@ -18,6 +18,9 @@ pub struct RepoEntry {
     pub alias_prefix: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alias_suffix: Option<String>,
+    /// Sidebar group ("folder") the repo is filed under, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
 }
 
 fn repos_file(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {

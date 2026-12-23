@@ -116,6 +116,43 @@
   padding: 8px 4px;
   line-height: 1.5;
 }
+/* Slack-style repo groups: collapsible header + indented members. */
+.repo-group-header {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 10px 3px;
+  cursor: pointer;
+  user-select: none;
+}
+.repo-group-header:hover .repo-group-name {
+  color: var(--color-text-primary);
+}
+.repo-group-icon {
+  font-size: 12px;
+  color: var(--color-text-tertiary);
+  line-height: 1;
+}
+.repo-group-name {
+  flex: 1;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.repo-group-caret {
+  font-size: 9px;
+  color: var(--color-text-tertiary);
+  transition: transform 0.12s ease;
+}
+.repo-group-caret.collapsed {
+  transform: rotate(-90deg);
+}
+.repo-item.nested {
+  margin-left: 12px;
+}
 .repo-item {
   display: flex;
   align-items: center;

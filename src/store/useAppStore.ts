@@ -22,6 +22,8 @@ export interface Repo {
   cloneUrl?: string;
   aliasPrefix?: string;
   aliasSuffix?: string;
+  /** Sidebar group ("folder") the repo is filed under, if any. */
+  category?: string;
 }
 
 /** Display name with alias prefix/suffix applied, e.g. "AS-" + "siki" + "-int". */
@@ -120,7 +122,7 @@ interface AppState {
   updateRepo: (
     id: string,
     patch: Partial<
-      Pick<Repo, "name" | "kind" | "aliasPrefix" | "aliasSuffix">
+      Pick<Repo, "name" | "kind" | "aliasPrefix" | "aliasSuffix" | "category">
     >
   ) => void;
   openAliasDialog: (id: string) => void;
