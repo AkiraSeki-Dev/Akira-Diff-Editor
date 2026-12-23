@@ -782,6 +782,18 @@
   min-width: 34px;
   text-align: center;
 }
+.diff-allbtn.active {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+.diff-discard-btn {
+  background: rgba(248, 81, 73, 0.15);
+  border: 1px solid rgba(248, 81, 73, 0.5);
+  color: #ffa198;
+}
+.diff-discard-btn:hover:not(:disabled) {
+  background: rgba(248, 81, 73, 0.25);
+}
 .diff-row.flash {
   outline: 2px solid var(--color-accent);
   outline-offset: -2px;
@@ -824,6 +836,7 @@
 .diff-row {
   display: flex;
   height: 20px;
+  position: relative;
 }
 .diff-row.add {
   background: rgba(46, 160, 67, 0.16);
@@ -832,27 +845,30 @@
   background: rgba(248, 81, 73, 0.16);
 }
 .diff-ln {
-  width: 48px;
+  width: 56px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 2px;
   padding-right: 10px;
   color: var(--color-text-tertiary);
   user-select: none;
   background: var(--color-surface);
 }
-.diff-mark {
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1;
-}
-.diff-row.add .diff-mark {
-  color: #7ee787;
-}
-.diff-row.del .diff-mark {
-  color: #ffa198;
+/* Per-line discard checkbox, sits in the left part of the gutter. */
+.diff-cb {
+  position: absolute;
+  left: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  accent-color: var(--color-accent);
+  cursor: pointer;
+  /* The right pane's ghost layer is pointer-events:none — re-enable here. */
+  pointer-events: auto;
+  z-index: 2;
 }
 .diff-text {
   white-space: pre;
@@ -864,11 +880,14 @@
 .diff-row.del .diff-text {
   color: #ffa198;
 }
+/* Starts right of the gutter (so gutter checkboxes stay clickable) and
+   offsets its text by 2ch to line up with the ghost's "- "/"+ " prefixes. */
 .diff-textarea {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 56px;
   border: none;
   outline: none;
   resize: none;
@@ -877,7 +896,7 @@
   font-family: var(--font-mono, monospace);
   font-size: 12px;
   line-height: 20px;
-  padding: 0 12px 0 48px;
+  padding: 0 12px 0 2ch;
   tab-size: 4;
   white-space: pre;
   overflow: auto;

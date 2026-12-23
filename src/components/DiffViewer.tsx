@@ -17,6 +17,10 @@ const LINE_H = 20;
  * Side-by-side diff: old content on the left, editable new content on the
  * right. The right pane is a transparent textarea sitting on top of a
  * ghost copy of its text, so the line highlights stay pixel-aligned.
+ *
+ * Changed lines carry a "- " / "+ " prefix in the text column, and a
+ * checkbox in the gutter so individual lines (or a whole side via the
+ * "all" buttons) can be discarded, like GitHub Desktop.
  */
 export default function DiffViewer({ repo, path, onRefresh }: Props) {
   const status = useAppStore((s) => s.status);
@@ -48,6 +52,9 @@ export default function DiffViewer({ repo, path, onRefresh }: Props) {
   const [scroll, setScroll] = useState({ y: 0, x: 0 });
   const [hunkIdx, setHunkIdx] = useState(-1);
   const [flashLine, setFlashLine] = useState<number | null>(null);
+  // Line numbers selected for discard.
+  const [selAdd, setSelAdd] = useState<Set<number>>(new Set());
+  const [selDel, setSelDel] = useState<Set<number>>(new Set());
 
   const leftRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
@@ -78,10 +85,6 @@ export default function DiffViewer({ repo, path, onRefresh }: Props) {
         if (l.kind === "add" && l.newLine != null) adds.add(l.newLine);
         if (l.kind === "del" && l.oldLine != null) dels.add(l.oldLine);
       }
-      // svn produces no diff for unversioned files — highlight them all.
-      if (isSvn && isUntracked && diff.length === 0) {
-        for (let i = 1; i <= newSide.split("\n").length; i++) adds.add(i);
-      }
       setDiffLines(diff);
       setNewText(newSide);
       setOldText(oldSide);
@@ -90,6 +93,8 @@ export default function DiffViewer({ repo, path, onRefresh }: Props) {
       setDirty(false);
       setDirtyFile(null);
       setHunkIdx(-1);
+      setSelAdd(new Set());
+      setSelDel(new Set());
     } catch (e) {
       showToast(`Could not load diff: ${String(e)}`);
     } finally {
@@ -211,6 +216,87 @@ export default function DiffViewer({ repo, path, onRefresh }: Props) {
     load();
   };
 
+  // ----- line selection / discard -------------------------------------
+
+  const selCount = selAdd.size + selDel.size;
+
+  const toggleSel = (side: "add" | "del", n: number) => {
+    const up = (prev: Set<number>) => {
+      const s = new Set(prev);
+      if (s.has(n)) s.delete(n);
+      else s.add(n);
+      return s;
+    };
+    if (side === "add") setSelAdd(up);
+    else setSelDel(up);
+  };
+
+  const toggleAll = (side: "add" | "del") => {
+    if (side === "add") {
+      const all = addLines.size > 0 && selAdd.size === addLines.size;
+      setSelAdd(all ? new Set() : new Set(addLines));
+    } else {
+      const all = delLines.size > 0 && selDel.size === delLines.size;
+      setSelDel(all ? new Set() : new Set(delLines));
+    }
+  };
+
+  /**
+   * Rebuild the new-side content with the selected added lines removed and
+   * the selected deleted lines restored, walking the diff in order.
+   */
+  const rebuild = () => {
+    const oldArr = oldText.split("\n");
+    const newArr = newText.split("\n");
+    const out: string[] = [];
+    for (const l of diffLines) {
+      if (l.kind === "hunk" || l.kind === "note") continue;
+      if (l.kind === "context") {
+        const nl = l.newLine;
+        const ol = l.oldLine;
+        out.push(
+          nl != null
+            ? newArr[nl - 1] ?? ""
+            : ol != null
+              ? oldArr[ol - 1] ?? ""
+              : l.text
+        );
+      } else if (l.kind === "add") {
+        const nl = l.newLine;
+        if (nl != null && !selAdd.has(nl)) out.push(newArr[nl - 1] ?? "");
+      } else if (l.kind === "del") {
+        const ol = l.oldLine;
+        if (ol != null && selDel.has(ol)) out.push(oldArr[ol - 1] ?? "");
+      }
+    }
+    let s = out.join("\n");
+    if (out.length > 0 && newText.endsWith("\n")) s += "\n";
+    return s;
+  };
+
+  const discardSelected = async () => {
+    if (selCount === 0) return;
+    if (dirty) {
+      showToast("Save or revert your edits first, then discard lines");
+      return;
+    }
+    try {
+      const next = rebuild();
+      await (isSvn
+        ? svn.saveFile(repo.path, path, next)
+        : git.saveFile(repo.path, path, next));
+      showToast(
+        `Discarded ${selCount} line${selCount === 1 ? "" : "s"} in ${path}`
+      );
+      setSelAdd(new Set());
+      setSelDel(new Set());
+      onRefresh();
+      load();
+    } catch (e) {
+      showToast(`Discard failed: ${String(e)}`);
+    }
+  };
+
   const oldLines = oldText.split("\n");
   const newLines = newText.split("\n");
 
@@ -239,7 +325,9 @@ export default function DiffViewer({ repo, path, onRefresh }: Props) {
             ▲
           </button>
           <span className="diff-hunkcount">
-            {hunkIdx >= 0 ? `${hunkIdx + 1}/${hunkAnchors.length}` : `${hunkAnchors.length} hunks`}
+            {hunkIdx >= 0
+              ? `${hunkIdx + 1}/${hunkAnchors.length}`
+              : `${hunkAnchors.length} hunks`}
           </span>
           <button
             className="icon-btn"
@@ -249,6 +337,46 @@ export default function DiffViewer({ repo, path, onRefresh }: Props) {
             ▼
           </button>
         </span>
+        {delLines.size > 0 && (
+          <button
+            className={`btn btn-ghost btn-sm diff-allbtn ${
+              selDel.size === delLines.size && delLines.size > 0
+                ? "active"
+                : ""
+            }`}
+            onClick={() => toggleAll("del")}
+            title="Select (or deselect) all deleted lines"
+          >
+            − all
+          </button>
+        )}
+        {addLines.size > 0 && (
+          <button
+            className={`btn btn-ghost btn-sm diff-allbtn ${
+              selAdd.size === addLines.size && addLines.size > 0
+                ? "active"
+                : ""
+            }`}
+            onClick={() => toggleAll("add")}
+            title="Select (or deselect) all added lines"
+          >
+            + all
+          </button>
+        )}
+        {selCount > 0 && (
+          <button
+            className="btn btn-sm diff-discard-btn"
+            onClick={discardSelected}
+            disabled={dirty}
+            title={
+              dirty
+                ? "Save or revert your edits first"
+                : "Remove the selected added lines and restore the selected deleted lines"
+            }
+          >
+            Discard ({selCount})
+          </button>
+        )}
         {dirty && (
           <button
             className="btn btn-ghost btn-sm"
@@ -280,18 +408,27 @@ export default function DiffViewer({ repo, path, onRefresh }: Props) {
             onScroll={onLeftScroll}
           >
             <div className="diff-rows">
-              {oldLines.map((t, i) => (
-                <div
-                  key={i}
-                  className={`diff-row ${delLines.has(i + 1) ? "del" : ""}`}
-                >
-                  <span className="diff-ln">
-                    {delLines.has(i + 1) && <span className="diff-mark">−</span>}
-                    {i + 1}
-                  </span>
-                  <span className="diff-text">{t || " "}</span>
-                </div>
-              ))}
+              {oldLines.map((t, i) => {
+                const isDel = delLines.has(i + 1);
+                return (
+                  <div key={i} className={`diff-row ${isDel ? "del" : ""}`}>
+                    {isDel && (
+                      <input
+                        type="checkbox"
+                        className="diff-cb"
+                        checked={selDel.has(i + 1)}
+                        onChange={() => toggleSel("del", i + 1)}
+                        title="Discard this deletion (restore the line)"
+                      />
+                    )}
+                    <span className="diff-ln">{i + 1}</span>
+                    <span className="diff-text">
+                      {isDel ? "- " : "  "}
+                      {t}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           </div>
 
@@ -303,22 +440,32 @@ export default function DiffViewer({ repo, path, onRefresh }: Props) {
                 transform: `translate(${-scroll.x}px, ${-scroll.y}px)`,
               }}
             >
-              {newLines.map((t, i) => (
-                <div
-                  key={i}
-                  className={`diff-row ${addLines.has(i + 1) ? "add" : ""} ${
-                    flashLine === i + 1 ? "flash" : ""
-                  }`}
-                >
-                  <span className="diff-ln">
-                    {addLines.has(i + 1) && <span className="diff-mark">+</span>}
-                    {i + 1}
-                  </span>
-                  <span className="diff-text" aria-hidden="true">
-                    {t || " "}
-                  </span>
-                </div>
-              ))}
+              {newLines.map((t, i) => {
+                const isAdd = addLines.has(i + 1);
+                return (
+                  <div
+                    key={i}
+                    className={`diff-row ${isAdd ? "add" : ""} ${
+                      flashLine === i + 1 ? "flash" : ""
+                    }`}
+                  >
+                    {isAdd && (
+                      <input
+                        type="checkbox"
+                        className="diff-cb"
+                        checked={selAdd.has(i + 1)}
+                        onChange={() => toggleSel("add", i + 1)}
+                        title="Discard this addition (remove the line)"
+                      />
+                    )}
+                    <span className="diff-ln">{i + 1}</span>
+                    <span className="diff-text" aria-hidden="true">
+                      {isAdd ? "+ " : "  "}
+                      {t}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
             <textarea
               ref={taRef}
