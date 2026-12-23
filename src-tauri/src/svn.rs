@@ -60,15 +60,32 @@ pub(crate) async fn svn_status(repo: String) -> Result<RepoStatus, String> {
 
 fn svn_status_sync(repo: String) -> Result<RepoStatus, String> {
     let out = run_svn(&repo, &[arg("status")])?;
+    // Every column-1..6 byte of a real status line is one of these.
+    const VALID: [u8; 20] = [
+        b' ', b'!', b'~', b'?', b'A', b'C', b'D', b'G', b'I', b'L', b'M', b'R',
+        b'S', b'X', b'-', b'#', b'K', b'W', b'/', b'*',
+    ];
     let mut files = Vec::new();
     for line in out.lines() {
         if line.len() < 9 {
             continue;
         }
-        let item = line.as_bytes()[0];
-        let prop = line.as_bytes()[1];
+        let b = line.as_bytes();
+        // Only accept real status lines: six single-char status columns,
+        // two spaces, then the path. svn prints progress notes to stdout
+        // too (e.g. "Running status on external item at …") — those must
+        // not become file rows.
+        if !(0..6).all(|i| VALID.contains(&b[i])) || b[6] != b' ' || b[7] != b' ' {
+            continue;
+        }
+        let item = b[0];
+        let prop = b[1];
         // No item and no property change — nothing to show.
         if item == b' ' && prop == b' ' {
+            continue;
+        }
+        // Externals / ignored items are not local changes of this wc.
+        if item == b'X' || item == b'I' {
             continue;
         }
         let status = if item != b' ' {
@@ -315,6 +332,23 @@ pub(crate) async fn svn_diff_file(
 }
 
 fn svn_diff_file_sync(repo: String, path: String) -> Result<Vec<DiffLine>, String> {
+    // Unversioned files have no base revision — `svn diff` fails with
+    // E155010. Synthesize an all-adds diff instead (git does the same).
+    let st = run_svn(&repo, &[arg("status"), arg("--"), arg(&path)])?;
+    if st.lines().next().and_then(|l| l.bytes().next()) == Some(b'?') {
+        let abs = resolve_in_repo(&repo, &path)?;
+        let content = std::fs::read_to_string(&abs).map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        for (i, l) in content.lines().enumerate() {
+            out.push(DiffLine {
+                kind: "add".into(),
+                old_line: None,
+                new_line: Some((i + 1) as u32),
+                text: l.to_string(),
+            });
+        }
+        return Ok(out);
+    }
     let out = run_svn(&repo, &[arg("diff"), arg("--"), arg(&path)])?;
     Ok(parse_unified_diff(&out))
 }
