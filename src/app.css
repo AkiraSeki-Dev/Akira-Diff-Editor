@@ -160,6 +160,19 @@
 .repo-item:active {
   cursor: grabbing;
 }
+/* Pointer-drag ghost chip following the cursor. */
+.repo-drag-ghost {
+  position: fixed;
+  z-index: 1000;
+  pointer-events: none;
+  padding: 4px 10px;
+  font-size: 12px;
+  background: var(--color-surface-raised);
+  border: 0.5px solid var(--color-border-secondary);
+  border-radius: 6px;
+  color: var(--color-text-primary);
+  white-space: nowrap;
+}
 /* Drop targets while dragging a repo. */
 .repo-group.dropping {
   outline: 1px dashed var(--color-accent, #ff2200);

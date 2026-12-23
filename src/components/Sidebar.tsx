@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import wordmark from "../assets/akira-logo.png";
 import {
@@ -125,19 +125,76 @@ export default function Sidebar() {
   }));
   const loose = repos.filter((r) => !r.category);
 
+  // Custom pointer-based drag: HTML5 DnD misbehaves in WebView2
+  // (empty drag → stop sign). Press + move > 5px starts the drag;
+  // elementFromPoint finds the folder under the cursor.
+  const [drag, setDrag] = useState<{
+    label: string;
+    x: number;
+    y: number;
+  } | null>(null);
+  const suppressClick = useRef(false);
+
+  const findDropTarget = (x: number, y: number): string | null => {
+    // "" = the loose area, null = outside the sidebar (cancel).
+    const el = document.elementFromPoint(x, y);
+    if (!el) return null;
+    const g = el.closest("[data-sb-group]");
+    if (g) return (g as HTMLElement).dataset.sbGroup ?? null;
+    if (el.closest(".sidebar")) return "";
+    return null;
+  };
+
+  const onRowPointerDown = (e: React.PointerEvent, repo: Repo) => {
+    if (e.button !== 0) return;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    let started = false;
+    let lastTarget: string | null = null;
+    const onMove = (ev: PointerEvent) => {
+      if (!started) {
+        if (
+          Math.abs(ev.clientX - startX) + Math.abs(ev.clientY - startY) < 5
+        )
+          return;
+        started = true;
+        suppressClick.current = true;
+      }
+      const t = findDropTarget(ev.clientX, ev.clientY);
+      if (t !== lastTarget) {
+        lastTarget = t;
+        setDropTarget(t);
+      }
+      setDrag({ label: displayAlias(repo), x: ev.clientX, y: ev.clientY });
+    };
+    const onUp = (ev: PointerEvent) => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      setDrag(null);
+      setDropTarget(null);
+      if (!started) return;
+      const t = findDropTarget(ev.clientX, ev.clientY);
+      if (t !== null) {
+        updateRepo(repo.id, { category: t === "" ? undefined : t });
+      }
+      setTimeout(() => (suppressClick.current = false), 0);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  };
+
   const renderRepo = (repo: Repo, nested: boolean) => (
     <div
       key={repo.id}
-      draggable
-      onDragStart={(e) => {
-        e.dataTransfer.setData("text/plain", repo.id);
-        e.dataTransfer.effectAllowed = "move";
-      }}
+      onPointerDown={(e) => onRowPointerDown(e, repo)}
       className={`repo-item${nested ? " nested" : ""} ${
         repo.id === activeRepoId ? "active" : ""
       }`}
       title="Click to open · drag onto a folder to file it"
-      onClick={() => selectRepo(repo.id)}
+      onClick={() => {
+        if (suppressClick.current) return;
+        selectRepo(repo.id);
+      }}
       onContextMenu={(e) => openRepoCtxMenu(e, repo)}
     >
       <span className="repo-item-label">{displayAlias(repo)}</span>
@@ -205,23 +262,7 @@ export default function Sidebar() {
   };
 
   return (
-    <aside
-      className="sidebar"
-      // Fallback so the stop sign never shows anywhere in the sidebar:
-      // group handlers claim specific targets first (stopPropagation).
-      onDragOver={(e) => {
-        e.preventDefault();
-        e.dataTransfer.dropEffect = "move";
-        if (dropTarget !== "") setDropTarget("");
-      }}
-      onDrop={(e) => {
-        e.preventDefault();
-        setDropTarget(null);
-        const id = e.dataTransfer.getData("text/plain");
-        const repo = repos.find((r) => r.id === id);
-        if (repo) updateRepo(repo.id, { category: undefined });
-      }}
-    >
+    <aside className="sidebar">
       <div className="sidebar-brand">
         <img src={wordmark} alt="AKIRA" className="brand-wordmark" />
         <span className="brand-tag">GITHUB DESKTOP</span>
@@ -250,27 +291,10 @@ export default function Sidebar() {
               {groups.map((g) => (
                 <div
                   key={g.name}
+                  data-sb-group={g.name}
                   className={`repo-group${
                     dropTarget === g.name ? " dropping" : ""
                   }`}
-                  onDragEnter={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                  }}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    e.dataTransfer.dropEffect = "move";
-                    if (dropTarget !== g.name) setDropTarget(g.name);
-                  }}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    setDropTarget(null);
-                    const id = e.dataTransfer.getData("text/plain");
-                    const repo = repos.find((r) => r.id === id);
-                    if (repo) updateRepo(repo.id, { category: g.name });
-                  }}
                 >
                   <div
                     className="repo-group-header"
@@ -496,6 +520,15 @@ export default function Sidebar() {
           }}
           onClose={() => setNewFolderFor(null)}
         />
+      )}
+
+      {drag && (
+        <div
+          className="repo-drag-ghost"
+          style={{ left: drag.x + 14, top: drag.y + 10 }}
+        >
+          {drag.label}
+        </div>
       )}
     </aside>
   );
