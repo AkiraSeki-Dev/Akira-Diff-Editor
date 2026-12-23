@@ -24,6 +24,11 @@ export default function HistoryView({ repo }: Props) {
   const setHistoryFile = useAppStore((s) => s.setHistoryFile);
   const [commits, setCommits] = useState<Commit[] | null>(null);
   const isSvn = repo.kind === "svn";
+  const [ctxFile, setCtxFile] = useState<{
+    x: number;
+    y: number;
+    path: string;
+  } | null>(null);
 
   useEffect(() => {
     setCommits(null);
@@ -34,6 +39,41 @@ export default function HistoryView({ repo }: Props) {
       .then(setCommits)
       .catch((e) => showToast(`Could not load history: ${String(e)}`));
   }, [repo.path, isSvn, showToast]);
+
+  // Close the file context menu on any click / Escape / blur.
+  useEffect(() => {
+    if (!ctxFile) return;
+    const close = () => setCtxFile(null);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+    window.addEventListener("click", close);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("blur", close);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("blur", close);
+    };
+  }, [ctxFile]);
+
+  // Open actions target the file in the working copy (current on-disk
+  // version). Files deleted since that commit simply can't be opened.
+  const openFile = (path: string) =>
+    git.openWithDefault(`${repo.path}/${path}`).catch((e) =>
+      showToast(`Could not open file: ${String(e)}`)
+    );
+  const revealFile = (path: string) =>
+    git.revealInExplorer(`${repo.path}/${path}`).catch((e) =>
+      showToast(`Could not open folder: ${String(e)}`)
+    );
+  const openCtx = (e: React.MouseEvent, path: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setCtxFile({
+      x: Math.min(e.clientX, window.innerWidth - 190),
+      y: Math.min(e.clientY, window.innerHeight - 46),
+      path,
+    });
+  };
 
   // When a commit/revision is selected, load its files and auto-select
   // the first.
@@ -121,13 +161,42 @@ export default function HistoryView({ repo }: Props) {
                 className={`hist-file ${
                   historyFile === f.path ? "selected" : ""
                 }`}
+                title="Double-click to open in its default app"
                 onClick={() => setHistoryFile(f.path)}
+                onDoubleClick={() => openFile(f.path)}
+                onContextMenu={(e) => openCtx(e, f.path)}
               >
                 <span className="file-path">{f.path}</span>
                 <span className="file-badge">{f.status}</span>
               </button>
             ))}
           </div>
+        </div>
+      )}
+
+      {ctxFile && (
+        <div
+          className="ctx-menu"
+          style={{ top: ctxFile.y, left: ctxFile.x }}
+        >
+          <button
+            className="ctx-menu-item"
+            onClick={() => {
+              openFile(ctxFile.path);
+              setCtxFile(null);
+            }}
+          >
+            Open file
+          </button>
+          <button
+            className="ctx-menu-item"
+            onClick={() => {
+              revealFile(ctxFile.path);
+              setCtxFile(null);
+            }}
+          >
+            Open in File Explorer
+          </button>
         </div>
       )}
     </div>
