@@ -1,6 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { RepoStatus, DiffLine, Commit, CommitFile } from "./git";
 
+export interface SvnUpdateResult {
+  target: string;
+  ok: boolean;
+  error: string;
+}
+
 /**
  * Typed wrappers around the Tauri SVN commands.
  * Reuses the git status/diff/commit shapes so the UI code stays shared.
@@ -14,9 +20,11 @@ export const svn = {
     invoke<string>("svn_file_content", { repo, path, source }),
   saveFile: (repo: string, path: string, contents: string) =>
     invoke<void>("svn_save_file", { repo, path, contents }),
-  commit: (repo: string, message: string) =>
-    invoke<void>("svn_commit", { repo, message }),
-  update: (repo: string) => invoke<string>("svn_update", { repo }),
+  /** Top-level subfolders of the working copy (1 layer). */
+  folders: (repo: string) => invoke<string[]>("svn_wc_folders", { repo }),
+  /** Update the given top-level folders; "" = whole working copy. */
+  update: (repo: string, targets: string[]) =>
+    invoke<SvnUpdateResult[]>("svn_update", { repo, targets }),
   log: (repo: string, limit = 50) =>
     invoke<Commit[]>("svn_log", { repo, limit }),
   revisionFiles: (repo: string, rev: string) =>

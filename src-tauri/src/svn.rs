@@ -1,3 +1,4 @@
+use serde::Serialize;
 use std::process::Command;
 
 use crate::git::{
@@ -101,29 +102,70 @@ fn svn_status_sync(repo: String) -> Result<RepoStatus, String> {
     })
 }
 
-/// Commit all local changes in the working copy with a message.
-#[tauri::command]
-pub(crate) async fn svn_commit(repo: String, message: String) -> Result<(), String> {
-    crate::git::block(move || svn_commit_sync(repo, message)).await
-}
-
-fn svn_commit_sync(repo: String, message: String) -> Result<(), String> {
-    if message.trim().is_empty() {
-        return Err("commit message is required".into());
-    }
-    run_svn(&repo, &[arg("commit"), arg("-m"), arg(&message)])?;
-    Ok(())
-}
-
 /// Update the working copy from the repository.
-#[tauri::command]
-pub(crate) async fn svn_update(repo: String) -> Result<String, String> {
-    crate::git::block(move || svn_update_sync(repo)).await
+///
+/// `targets` is a list of top-level folder names ("" = whole working copy).
+/// Per-folder results come back so one bad folder doesn't sink the rest.
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct SvnUpdateResult {
+    pub target: String,
+    pub ok: bool,
+    pub error: String,
 }
 
-fn svn_update_sync(repo: String) -> Result<String, String> {
-    let out = run_svn(&repo, &[arg("update")])?;
-    Ok(out.trim().to_string())
+/// Immediate subfolders of the working-copy root — one layer only,
+/// dot-folders like `.svn` skipped. Feeds the update checklist.
+#[tauri::command]
+pub(crate) async fn svn_wc_folders(repo: String) -> Result<Vec<String>, String> {
+    crate::git::block(move || svn_wc_folders_sync(repo)).await
+}
+
+fn svn_wc_folders_sync(repo: String) -> Result<Vec<String>, String> {
+    let mut folders = Vec::new();
+    for entry in std::fs::read_dir(&repo).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        if !entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') {
+            continue;
+        }
+        folders.push(name);
+    }
+    folders.sort();
+    Ok(folders)
+}
+
+#[tauri::command]
+pub(crate) async fn svn_update(
+    repo: String,
+    targets: Vec<String>,
+) -> Result<Vec<SvnUpdateResult>, String> {
+    crate::git::block(move || svn_update_sync(repo, targets)).await
+}
+
+fn svn_update_sync(
+    repo: String,
+    targets: Vec<String>,
+) -> Result<Vec<SvnUpdateResult>, String> {
+    let mut results = Vec::new();
+    for t in &targets {
+        match run_svn(&repo, &[arg("update"), arg("--"), arg(t)]) {
+            Ok(_) => results.push(SvnUpdateResult {
+                target: t.clone(),
+                ok: true,
+                error: String::new(),
+            }),
+            Err(e) => results.push(SvnUpdateResult {
+                target: t.clone(),
+                ok: false,
+                error: e,
+            }),
+        }
+    }
+    Ok(results)
 }
 
 /// Recent revisions (newest first), shaped like git commits: the

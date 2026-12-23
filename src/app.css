@@ -526,6 +526,34 @@
   background: var(--color-border);
 }
 
+/* ---------- SVN folder update checklist ---------- */
+
+.svn-folder-tools {
+  display: flex;
+  gap: 6px;
+  padding: 0 8px 6px;
+}
+.svn-folder-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  font-size: 13px;
+  cursor: pointer;
+  border-radius: 6px;
+}
+.svn-folder-check:hover {
+  background: var(--color-border);
+}
+.svn-folder-check input {
+  accent-color: var(--color-accent, #ff2200);
+  cursor: pointer;
+}
+.svn-folder-go {
+  margin: 8px 8px 4px;
+  width: calc(100% - 16px);
+}
+
 /* ---------- Branch menu ---------- */
 
 .branch-menu {

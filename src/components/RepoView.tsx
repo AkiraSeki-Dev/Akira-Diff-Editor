@@ -36,6 +36,17 @@ export default function RepoView({ repo }: { repo: Repo }) {
   const [newBranch, setNewBranch] = useState("");
   const [lastSynced, setLastSynced] = useState<number | null>(null);
   const [upstreamDiff, setUpstreamDiff] = useState<UpstreamDiff | null>(null);
+  // SVN update checklist (top-level folders, one layer).
+  const [svnMenuOpen, setSvnMenuOpen] = useState(false);
+  const [svnFolders, setSvnFolders] = useState<string[] | null>(null);
+  const [svnChecked, setSvnChecked] = useState<Set<string>>(new Set());
+
+  // Folder list is per-repo — reset on switch.
+  useEffect(() => {
+    setSvnMenuOpen(false);
+    setSvnFolders(null);
+    setSvnChecked(new Set());
+  }, [repo.id]);
 
   const isSvn = repo.kind === "svn";
 
@@ -164,13 +175,54 @@ export default function RepoView({ repo }: { repo: Repo }) {
     }
   };
 
-  // SVN's equivalent of fetch/pull: pull the latest from the repository.
-  const doSvnUpdate = async () => {
-    setBusy("Updating…");
+  // SVN update: only the checked top-level folders, so you can pull
+  // assets/prefabs without touching scripts etc.
+  const openSvnMenu = async () => {
+    if (!svnMenuOpen && svnFolders === null) {
+      try {
+        const fs = await svn.folders(repo.path);
+        setSvnFolders(fs);
+        setSvnChecked(new Set(fs)); // default: update everything
+      } catch (e) {
+        showToast(`Could not list folders: ${String(e)}`);
+      }
+    }
+    setSvnMenuOpen((v) => !v);
+  };
+
+  const toggleSvnFolder = (f: string) =>
+    setSvnChecked((prev) => {
+      const next = new Set(prev);
+      if (next.has(f)) next.delete(f);
+      else next.add(f);
+      return next;
+    });
+
+  const doSvnUpdateChecked = async () => {
+    const targets = (svnFolders ?? []).filter((f) => svnChecked.has(f));
+    if (targets.length === 0) {
+      showToast("Check at least one folder to update");
+      return;
+    }
+    setBusy(
+      `Updating ${targets.length} folder${targets.length === 1 ? "" : "s"}…`
+    );
     try {
-      await svn.update(repo.path);
+      const results = await svn.update(repo.path, targets);
+      const failed = results.filter((r) => !r.ok);
       setLastSynced(Date.now());
-      showToast("Updated");
+      setSvnMenuOpen(false);
+      if (failed.length > 0) {
+        showToast(
+          `Updated ${results.length - failed.length}/${results.length} — ${
+            failed[0].error
+          }`
+        );
+      } else {
+        showToast(
+          `Updated ${targets.length} folder${targets.length === 1 ? "" : "s"}`
+        );
+      }
       await refresh();
     } catch (e) {
       showToast(`Update failed: ${String(e)}`);
@@ -192,22 +244,63 @@ export default function RepoView({ repo }: { repo: Repo }) {
               </span>
             </button>
             <span className="header-divider" />
-            <button
-              className="header-btn"
-              onClick={doSvnUpdate}
-              disabled={busy !== null}
-              title="Update the working copy from the repository"
-            >
-              <span className="hb-icon">↓</span>
-              <span className="hb-text">
-                <span className="hb-strong">Update</span>
-                <span className="hb-weak">
-                  {lastSynced === null
-                    ? "svn update"
-                    : `Last updated ${timeAgo(lastSynced)}`}
+            <div className="branch-menu">
+              <button
+                className="header-btn"
+                onClick={openSvnMenu}
+                disabled={busy !== null}
+                title="Choose which top-level folders to update"
+              >
+                <span className="hb-icon">↓</span>
+                <span className="hb-text">
+                  <span className="hb-strong">Update</span>
+                  <span className="hb-weak">
+                    {lastSynced === null
+                      ? "svn update"
+                      : `Last updated ${timeAgo(lastSynced)}`}
+                  </span>
                 </span>
-              </span>
-            </button>
+                <span className="hb-caret">▾</span>
+              </button>
+              {svnMenuOpen && svnFolders && (
+                <div className="branch-popover">
+                  <div className="branch-popover-title">
+                    Update folders · {svnChecked.size}/{svnFolders.length}
+                  </div>
+                  <div className="svn-folder-tools">
+                    <button
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setSvnChecked(new Set(svnFolders))}
+                    >
+                      All
+                    </button>
+                    <button
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setSvnChecked(new Set())}
+                    >
+                      None
+                    </button>
+                  </div>
+                  {svnFolders.map((f) => (
+                    <label key={f} className="svn-folder-check">
+                      <input
+                        type="checkbox"
+                        checked={svnChecked.has(f)}
+                        onChange={() => toggleSvnFolder(f)}
+                      />
+                      <span>{f}</span>
+                    </label>
+                  ))}
+                  <button
+                    className="btn btn-primary btn-sm svn-folder-go"
+                    onClick={doSvnUpdateChecked}
+                    disabled={busy !== null}
+                  >
+                    {busy ? "Updating…" : "Update"}
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         ) : (
         <div className="repo-header-left">
