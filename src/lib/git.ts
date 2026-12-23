@@ -41,6 +41,12 @@ export interface Commit {
   date: string;
 }
 
+export interface CommitFile {
+  /** 'A' | 'M' | 'D' | 'R' | 'C' … */
+  status: string;
+  path: string;
+}
+
 export const git = {
   open: (path: string) => invoke<string>("repo_open", { path }),
   status: (repo: string) => invoke<RepoStatus>("repo_status", { repo }),
@@ -65,6 +71,12 @@ export const git = {
   upstreamDiff: (repo: string) =>
     invoke<UpstreamDiff>("repo_upstream_diff", { repo }),
   log: (repo: string, limit = 50) => invoke<Commit[]>("repo_log", { repo, limit }),
+  commitFiles: (repo: string, hash: string) =>
+    invoke<CommitFile[]>("repo_commit_files", { repo, hash }),
+  commitFileDiff: (repo: string, hash: string, path: string) =>
+    invoke<DiffLine[]>("repo_commit_file_diff", { repo, hash, path }),
+  refFile: (repo: string, refspec: string, path: string) =>
+    invoke<string>("repo_ref_file", { repo, refspec, path }),
   clone: (url: string, dest: string) =>
     invoke<string>("repo_clone", { url, dest }),
   readFile: (repo: string, path: string) =>

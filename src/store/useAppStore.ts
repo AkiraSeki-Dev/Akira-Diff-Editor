@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { RepoStatus, DiffLine } from "../lib/git";
+import type { RepoStatus, DiffLine, Commit, CommitFile } from "../lib/git";
 import { git } from "../lib/git";
 
 /**
@@ -78,6 +78,10 @@ interface AppState {
   diff: DiffLine[];
   /** File with unsaved editor changes (null when everything is saved). */
   dirtyFile: string | null;
+  /** History tab: selected commit and the file shown in the diff. */
+  historyCommit: Commit | null;
+  historyFiles: CommitFile[] | null;
+  historyFile: string | null;
   loading: boolean;
   busy: string | null;
   cloneDialogOpen: boolean;
@@ -112,6 +116,9 @@ interface AppState {
   setStatusError: (e: string | null) => void;
   setSelectedFile: (p: string | null) => void;
   setDirtyFile: (p: string | null) => void;
+  setHistoryCommit: (c: Commit | null) => void;
+  setHistoryFiles: (f: CommitFile[] | null) => void;
+  setHistoryFile: (p: string | null) => void;
   setDiff: (d: DiffLine[]) => void;
   setLoading: (b: boolean) => void;
   setBusy: (label: string | null) => void;
@@ -136,6 +143,9 @@ export const useAppStore = create<AppState>((set) => ({
   selectedFile: null,
   diff: [],
   dirtyFile: null,
+  historyCommit: null,
+  historyFiles: null,
+  historyFile: null,
   loading: false,
   busy: null,
   cloneDialogOpen: false,
@@ -199,6 +209,9 @@ export const useAppStore = create<AppState>((set) => ({
       selectedFile: null,
       diff: [],
       dirtyFile: null,
+      historyCommit: null,
+      historyFiles: null,
+      historyFile: null,
     })),
   addRepo: (repo) =>
     set((s) => {
@@ -230,6 +243,10 @@ export const useAppStore = create<AppState>((set) => ({
   setStatusError: (e) => set({ statusError: e }),
   setSelectedFile: (p) => set({ selectedFile: p, diff: [], dirtyFile: null }),
   setDirtyFile: (p) => set({ dirtyFile: p }),
+  setHistoryCommit: (c) =>
+    set({ historyCommit: c, historyFiles: null, historyFile: null }),
+  setHistoryFiles: (f) => set({ historyFiles: f }),
+  setHistoryFile: (p) => set({ historyFile: p }),
   setDiff: (d) => set({ diff: d }),
   setLoading: (b) => set({ loading: b }),
   setBusy: (label) => set({ busy: label }),

@@ -8,6 +8,8 @@ interface Props {
   repo: Repo;
   path: string;
   onRefresh: () => void;
+  /** When set, show the file as it was at this commit (read-only). */
+  commit?: { hash: string };
 }
 
 // Must match the line-height of .diff-row / .diff-textarea in app.css.
@@ -22,19 +24,22 @@ const LINE_H = 20;
  * checkbox in the gutter so individual lines (or a whole side via the
  * "all" buttons) can be discarded, like GitHub Desktop.
  */
-export default function DiffViewer({ repo, path, onRefresh }: Props) {
+export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
   const status = useAppStore((s) => s.status);
   const setDirtyFile = useAppStore((s) => s.setDirtyFile);
   const showToast = useAppStore((s) => s.showToast);
 
   const isSvn = repo.kind === "svn";
   const file = status?.files.find((f) => f.path === path);
-  const isUntracked = isSvn
-    ? file?.worktreeStatus === "?"
-    : file?.indexStatus === "?" && file?.worktreeStatus === "?";
+  // Commit mode is read-only history — no working-tree semantics.
+  const isUntracked = !commit &&
+    (isSvn
+      ? file?.worktreeStatus === "?"
+      : file?.indexStatus === "?" && file?.worktreeStatus === "?");
   // If a file has both staged and unstaged changes, show the working-tree
   // side (what the user is about to stage next). SVN has no staging.
   const isStaged =
+    !commit &&
     !isSvn &&
     !isUntracked &&
     !!file &&
@@ -63,28 +68,35 @@ export default function DiffViewer({ repo, path, onRefresh }: Props) {
   } | null>(null);
 
   const leftRef = useRef<HTMLDivElement>(null);
+  const rightRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
   const syncing = useRef(false);
 
   const load = useCallback(async () => {
     try {
-      const [diff, newSide, oldSide] = await Promise.all([
-        isSvn
-          ? svn.diffFile(repo.path, path)
-          : git.diffFile(repo.path, path, isStaged, !!isUntracked),
-        isSvn
-          ? svn.fileContent(repo.path, path, "worktree").catch(() => "")
-          : git.fileContent(repo.path, path, isUntracked ? "worktree" : isStaged ? "index" : "worktree").catch(
-              () => ""
-            ),
-        isUntracked
-          ? Promise.resolve("")
-          : isSvn
-            ? svn.fileContent(repo.path, path, "base").catch(() => "")
-            : git.fileContent(repo.path, path, isStaged ? "head" : "index").catch(
-                () => ""
-              ),
-      ]);
+      const [diff, newSide, oldSide] = commit
+        ? await Promise.all([
+            git.commitFileDiff(repo.path, commit.hash, path),
+            git.refFile(repo.path, commit.hash, path).catch(() => ""),
+            git.refFile(repo.path, `${commit.hash}^`, path).catch(() => ""),
+          ])
+        : await Promise.all([
+            isSvn
+              ? svn.diffFile(repo.path, path)
+              : git.diffFile(repo.path, path, isStaged, !!isUntracked),
+            isSvn
+              ? svn.fileContent(repo.path, path, "worktree").catch(() => "")
+              : git.fileContent(repo.path, path, isUntracked ? "worktree" : isStaged ? "index" : "worktree").catch(
+                  () => ""
+                ),
+            isUntracked
+              ? Promise.resolve("")
+              : isSvn
+                ? svn.fileContent(repo.path, path, "base").catch(() => "")
+                : git.fileContent(repo.path, path, isStaged ? "head" : "index").catch(
+                    () => ""
+                  ),
+          ]);
       const adds = new Set<number>();
       const dels = new Set<number>();
       for (const l of diff) {
@@ -107,7 +119,7 @@ export default function DiffViewer({ repo, path, onRefresh }: Props) {
     } finally {
       setLoaded(true);
     }
-  }, [repo.path, path, isSvn, isStaged, isUntracked, showToast, setDirtyFile]);
+  }, [commit, repo.path, path, isSvn, isStaged, isUntracked, showToast, setDirtyFile]);
 
   useEffect(() => {
     setLoaded(false);
@@ -153,8 +165,8 @@ export default function DiffViewer({ repo, path, onRefresh }: Props) {
           : Math.min(hunkAnchors.length - 1, Math.max(0, hunkIdx + dir));
       setHunkIdx(next);
       const line = hunkAnchors[next];
-      const ta = taRef.current;
-      if (ta) ta.scrollTop = Math.max(0, (line - 4) * LINE_H);
+      const target = commit ? rightRef.current : taRef.current;
+      if (target) target.scrollTop = Math.max(0, (line - 4) * LINE_H);
       setFlashLine(line);
       window.setTimeout(() => setFlashLine((v) => (v === line ? null : v)), 700);
     },
@@ -183,12 +195,32 @@ export default function DiffViewer({ repo, path, onRefresh }: Props) {
     }
   };
 
+  // In commit mode the right pane is a plain scroller (rightRef), in
+  // working-copy mode it's the textarea (taRef).
+  const rightScroller = () =>
+    (commit ? rightRef : taRef).current as
+      | HTMLDivElement
+      | HTMLTextAreaElement
+      | null;
+
   const onLeftScroll = () => {
     const l = leftRef.current;
-    if (l && taRef.current && !syncing.current) {
+    const r = rightScroller();
+    if (l && r && !syncing.current) {
       syncing.current = true;
-      taRef.current.scrollTop = l.scrollTop;
-      taRef.current.scrollLeft = l.scrollLeft;
+      r.scrollTop = l.scrollTop;
+      r.scrollLeft = l.scrollLeft;
+      requestAnimationFrame(() => (syncing.current = false));
+    }
+  };
+
+  const onRightScroll = () => {
+    const r = rightScroller();
+    const l = leftRef.current;
+    if (r && l && !syncing.current) {
+      syncing.current = true;
+      l.scrollTop = r.scrollTop;
+      l.scrollLeft = r.scrollLeft;
       requestAnimationFrame(() => (syncing.current = false));
     }
   };
@@ -335,15 +367,17 @@ export default function DiffViewer({ repo, path, onRefresh }: Props) {
       <div className="diff-view-header">
         <span className="diff-view-path">{path}</span>
         <span className="diff-view-mode">
-          {isUntracked
-            ? isSvn
-              ? "Unversioned file"
-              : "New file"
-            : isStaged
-              ? "Staged changes"
-              : isSvn
-                ? "Working copy changes"
-                : "Working changes"}
+          {commit
+            ? `Commit ${commit.hash.slice(0, 7)} (read-only)`
+            : isUntracked
+              ? isSvn
+                ? "Unversioned file"
+                : "New file"
+              : isStaged
+                ? "Staged changes"
+                : isSvn
+                  ? "Working copy changes"
+                  : "Working changes"}
         </span>
         {dirty && <span className="diff-unsaved">● Unsaved</span>}
         <span className="diff-hunknav">
@@ -367,7 +401,7 @@ export default function DiffViewer({ repo, path, onRefresh }: Props) {
             ▼
           </button>
         </span>
-        {delLines.size > 0 && (
+        {!commit && delLines.size > 0 && (
           <button
             className={`btn btn-ghost btn-sm diff-allbtn ${
               selDel.size === delLines.size && delLines.size > 0
@@ -380,7 +414,7 @@ export default function DiffViewer({ repo, path, onRefresh }: Props) {
             − all
           </button>
         )}
-        {addLines.size > 0 && (
+        {!commit && addLines.size > 0 && (
           <button
             className={`btn btn-ghost btn-sm diff-allbtn ${
               selAdd.size === addLines.size && addLines.size > 0
@@ -498,7 +532,35 @@ export default function DiffViewer({ repo, path, onRefresh }: Props) {
             </div>
           </div>
 
-          {/* Right pane: new content, editable */}
+          {commit ? (
+            /* Commit mode: plain read-only pane, scrolls with the left. */
+            <div
+              className="diff-pane diff-pane-edit"
+              ref={rightRef}
+              onScroll={onRightScroll}
+            >
+              <div className="diff-rows">
+                {newLines.map((t, i) => {
+                  const isAdd = addLines.has(i + 1);
+                  return (
+                    <div
+                      key={i}
+                      className={`diff-row ${isAdd ? "add" : ""} ${
+                        flashLine === i + 1 ? "flash" : ""
+                      }`}
+                    >
+                      <span className="diff-ln">{i + 1}</span>
+                      <span className="diff-text">
+                        {isAdd ? "+ " : "  "}
+                        {t}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+          /* Working-copy mode: editable */
           <div className="diff-pane diff-pane-edit">
             <div
               className="diff-rows diff-rows-ghost"
@@ -582,6 +644,7 @@ export default function DiffViewer({ repo, path, onRefresh }: Props) {
               placeholder="(empty file)"
             />
           </div>
+          )}
         </div>
       )}
     </div>

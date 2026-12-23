@@ -309,6 +309,14 @@ pub struct DiffLine {
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
+pub struct CommitFile {
+    /// 'A', 'M', 'D', 'R', 'C' …
+    pub status: char,
+    pub path: String,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
 pub struct Commit {
     pub hash: String,
     pub short_hash: String,
@@ -531,6 +539,78 @@ pub(crate) fn repo_diff_file(
     args.push(path);
     let out = run_git_diff(&repo, &args)?;
     Ok(parse_unified_diff(&out))
+}
+
+/// Files changed in a commit. `--root` makes the initial commit list its
+/// files instead of nothing.
+#[tauri::command]
+pub(crate) fn repo_commit_files(
+    repo: String,
+    hash: String,
+) -> Result<Vec<CommitFile>, String> {
+    let out = run_git(
+        Some(&repo),
+        &[
+            arg("diff-tree"),
+            arg("--no-commit-id"),
+            arg("--name-status"),
+            arg("-r"),
+            arg("--root"),
+            arg(&hash),
+        ],
+    )?;
+    let mut files = Vec::new();
+    for line in out.lines() {
+        let mut parts = line.splitn(3, '\t');
+        let st = parts.next().unwrap_or("");
+        let p1 = parts.next().unwrap_or("");
+        let p2 = parts.next().unwrap_or("");
+        let status = st.chars().next().unwrap_or('M');
+        // Renames arrive as "R100\told\tnew" — show the new path.
+        let rel = if status == 'R' && !p2.is_empty() { p2 } else { p1 };
+        if rel.is_empty() {
+            continue;
+        }
+        files.push(CommitFile {
+            status,
+            path: rel.to_string(),
+        });
+    }
+    Ok(files)
+}
+
+/// The diff a commit made to one file (vs its parent; vs the empty tree
+/// for the root commit), parsed to DiffLine.
+#[tauri::command]
+pub(crate) fn repo_commit_file_diff(
+    repo: String,
+    hash: String,
+    path: String,
+) -> Result<Vec<DiffLine>, String> {
+    let out = run_git(
+        Some(&repo),
+        &[
+            arg("show"),
+            arg("--no-color"),
+            arg("--format="),
+            arg(&hash),
+            arg("--"),
+            arg(&path),
+        ],
+    )?;
+    Ok(parse_unified_diff(&out))
+}
+
+/// File content at an arbitrary ref: "<hash>" or "<hash>^" (parent).
+/// Errors when the file doesn't exist at that ref.
+#[tauri::command]
+pub(crate) fn repo_ref_file(
+    repo: String,
+    refspec: String,
+    path: String,
+) -> Result<String, String> {
+    let spec = format!("{}:{}", refspec, path);
+    run_git(Some(&repo), &[arg("show"), arg(&spec)])
 }
 
 #[tauri::command]

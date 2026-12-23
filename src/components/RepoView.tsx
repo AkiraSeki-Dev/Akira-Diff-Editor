@@ -22,6 +22,8 @@ export default function RepoView({ repo }: { repo: Repo }) {
   const setStatusError = useAppStore((s) => s.setStatusError);
   const refreshNonce = useAppStore((s) => s.refreshNonce);
   const selectedFile = useAppStore((s) => s.selectedFile);
+  const historyCommit = useAppStore((s) => s.historyCommit);
+  const historyFile = useAppStore((s) => s.historyFile);
   const activeTab = useAppStore((s) => s.activeTab);
   const setTab = useAppStore((s) => s.setTab);
   const showToast = useAppStore((s) => s.showToast);
@@ -274,7 +276,23 @@ export default function RepoView({ repo }: { repo: Repo }) {
           )}
         </div>
         <div className="repo-right">
-          {selectedFile ? (
+          {activeTab === "history" ? (
+            historyCommit && historyFile ? (
+              <DiffViewer
+                key={`${historyCommit.hash}:${historyFile}`}
+                repo={repo}
+                path={historyFile}
+                onRefresh={refresh}
+                commit={{ hash: historyCommit.hash }}
+              />
+            ) : (
+              <div className="diff-placeholder">
+                {historyCommit
+                  ? "No files changed in this commit"
+                  : "Select a commit to see its changes"}
+              </div>
+            )
+          ) : selectedFile ? (
             <DiffViewer
               key={selectedFile}
               repo={repo}

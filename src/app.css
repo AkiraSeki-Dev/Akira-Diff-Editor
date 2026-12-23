@@ -674,13 +674,67 @@
 
 /* ---------- History view ---------- */
 
+/* Commit list | changed-file column, like GitHub Desktop. */
 .history {
-  flex-direction: column;
+  flex-direction: row;
 }
 .history-list {
+  width: 200px;
+  flex-shrink: 0;
+  overflow-y: auto;
+  min-height: 0;
+  border-right: 1px solid var(--color-border);
+}
+.history-side {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.history-side-head {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.history-filecount {
+  margin-top: 6px;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-tertiary);
+}
+.history-files {
   flex: 1;
   overflow-y: auto;
   min-height: 0;
+}
+.hist-file {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  border: none;
+  border-bottom: 1px solid var(--color-border);
+  background: transparent;
+  color: var(--color-text-primary);
+  padding: 7px 12px;
+  cursor: pointer;
+  transition: background 0.1s ease;
+}
+.hist-file:hover {
+  background: var(--color-surface-raised);
+}
+.hist-file.selected {
+  background: rgba(255, 34, 0, 0.14);
+}
+.hist-file .file-path {
+  font-size: 12px;
 }
 .history-item {
   display: flex;
