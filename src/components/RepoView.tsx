@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Repo } from "../store/useAppStore";
 import { useAppStore } from "../store/useAppStore";
 import { git, type UpstreamDiff, type RepoStatus } from "../lib/git";
@@ -45,6 +45,32 @@ export default function RepoView({ repo }: { repo: Repo }) {
   const [svnMenuOpen, setSvnMenuOpen] = useState(false);
   const [svnFolders, setSvnFolders] = useState<string[] | null>(null);
   const [svnChecked, setSvnChecked] = useState<Set<string>>(new Set());
+  // Header popovers close when you click anywhere outside them.
+  const svnMenuRef = useRef<HTMLDivElement>(null);
+  const branchMenuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!svnMenuOpen && !branchMenuOpen) return;
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Node;
+      if (
+        svnMenuOpen &&
+        svnMenuRef.current &&
+        !svnMenuRef.current.contains(t)
+      ) {
+        setSvnMenuOpen(false);
+      }
+      if (
+        branchMenuOpen &&
+        branchMenuRef.current &&
+        !branchMenuRef.current.contains(t)
+      ) {
+        setBranchMenuOpen(false);
+      }
+    };
+    window.addEventListener("pointerdown", onDown);
+    return () => window.removeEventListener("pointerdown", onDown);
+  }, [svnMenuOpen, branchMenuOpen]);
+
   // Fetch/Pull/Push dropdown (only shown when ahead or behind).
   const [syncMenuOpen, setSyncMenuOpen] = useState(false);
 
@@ -495,7 +521,7 @@ export default function RepoView({ repo }: { repo: Repo }) {
               </span>
             </button>
             <span className="header-divider" />
-            <div className="branch-menu">
+            <div className="branch-menu" ref={svnMenuRef}>
               <button
                 className="header-btn"
                 onClick={openSvnMenu}
@@ -555,7 +581,7 @@ export default function RepoView({ repo }: { repo: Repo }) {
           </div>
         ) : (
         <div className="repo-header-left">
-          <div className="branch-menu">
+          <div className="branch-menu" ref={branchMenuRef}>
             <button className="header-btn" onClick={openBranchMenu}>
               <span className="hb-icon">⎇</span>
               <span className="hb-text">
