@@ -83,11 +83,27 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     }
     try {
       const [diff, newSide, oldSide] = commit
-        ? await Promise.all([
-            git.commitFileDiff(repo.path, commit.hash, path),
-            git.refFile(repo.path, commit.hash, path).catch(() => ""),
-            git.refFile(repo.path, `${commit.hash}^`, path).catch(() => ""),
-          ])
+        ? isSvn
+          ? await Promise.all([
+              svn.revisionFileDiff(repo.path, commit.hash, path),
+              svn
+                .revisionFileContent(repo.path, commit.hash, path)
+                .catch(() => ""),
+              Number(commit.hash) > 1
+                ? svn
+                    .revisionFileContent(
+                      repo.path,
+                      String(Number(commit.hash) - 1),
+                      path
+                    )
+                    .catch(() => "")
+                : Promise.resolve(""),
+            ])
+          : await Promise.all([
+              git.commitFileDiff(repo.path, commit.hash, path),
+              git.refFile(repo.path, commit.hash, path).catch(() => ""),
+              git.refFile(repo.path, `${commit.hash}^`, path).catch(() => ""),
+            ])
         : await Promise.all([
             isSvn
               ? svn.diffFile(repo.path, path)

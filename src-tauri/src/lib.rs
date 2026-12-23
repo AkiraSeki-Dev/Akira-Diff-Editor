@@ -68,6 +68,12 @@ pub fn run() {
             svn::svn_diff_file,
             svn::svn_file_content,
             svn::svn_save_file,
+            svn::svn_commit,
+            svn::svn_update,
+            svn::svn_log,
+            svn::svn_revision_files,
+            svn::svn_revision_file_diff,
+            svn::svn_revision_file_content,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

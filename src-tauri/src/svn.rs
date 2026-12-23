@@ -1,6 +1,8 @@
 use std::process::Command;
 
-use crate::git::{parse_unified_diff, resolve_in_repo, ChangedFile, DiffLine, RepoStatus};
+use crate::git::{
+    parse_unified_diff, resolve_in_repo, ChangedFile, Commit, CommitFile, DiffLine, RepoStatus,
+};
 
 /**
  * SVN working-copy support (view + edit only — no commit/update yet).
@@ -83,12 +85,180 @@ fn svn_status_sync(repo: String) -> Result<RepoStatus, String> {
             path,
         });
     }
+    // Show the working-copy revision as the "branch" (r1234).
+    let branch = run_svn(
+        &repo,
+        &[arg("info"), arg("--show-item"), arg("revision")],
+    )
+    .map(|s| format!("r{}", s.trim()))
+    .unwrap_or_else(|_| "SVN".into());
+
     Ok(RepoStatus {
-        branch: "SVN".into(),
+        branch,
         ahead: 0,
         behind: 0,
         files,
     })
+}
+
+/// Commit all local changes in the working copy with a message.
+#[tauri::command]
+pub(crate) async fn svn_commit(repo: String, message: String) -> Result<(), String> {
+    crate::git::block(move || svn_commit_sync(repo, message)).await
+}
+
+fn svn_commit_sync(repo: String, message: String) -> Result<(), String> {
+    if message.trim().is_empty() {
+        return Err("commit message is required".into());
+    }
+    run_svn(&repo, &[arg("commit"), arg("-m"), arg(&message)])?;
+    Ok(())
+}
+
+/// Update the working copy from the repository.
+#[tauri::command]
+pub(crate) async fn svn_update(repo: String) -> Result<String, String> {
+    crate::git::block(move || svn_update_sync(repo)).await
+}
+
+fn svn_update_sync(repo: String) -> Result<String, String> {
+    let out = run_svn(&repo, &[arg("update")])?;
+    Ok(out.trim().to_string())
+}
+
+/// Recent revisions (newest first), shaped like git commits: the
+/// revision number is the "hash".
+#[tauri::command]
+pub(crate) async fn svn_log(repo: String, limit: u32) -> Result<Vec<Commit>, String> {
+    crate::git::block(move || svn_log_sync(repo, limit)).await
+}
+
+fn svn_log_sync(repo: String, limit: u32) -> Result<Vec<Commit>, String> {
+    let out = run_svn(
+        &repo,
+        &[
+            arg("log"),
+            arg("-l"),
+            arg(&limit.to_string()),
+            arg("--xml"),
+        ],
+    )?;
+    let doc = roxmltree::Document::parse(&out)
+        .map_err(|e| format!("could not parse svn log: {e}"))?;
+    let mut commits = Vec::new();
+    for entry in doc
+        .descendants()
+        .filter(|n| n.tag_name().name() == "logentry")
+    {
+        let rev = entry.attribute("revision").unwrap_or_default().to_string();
+        let mut author = String::new();
+        let mut date = String::new();
+        let mut msg = String::new();
+        for child in entry.children() {
+            if !child.is_element() {
+                continue;
+            }
+            let text = child.text().unwrap_or("").to_string();
+            match child.tag_name().name() {
+                "author" => author = text,
+                "date" => date = text,
+                "msg" => msg = text,
+                _ => {}
+            }
+        }
+        commits.push(Commit {
+            hash: rev.clone(),
+            short_hash: format!("r{rev}"),
+            message: msg.trim().to_string(),
+            author,
+            date,
+        });
+    }
+    Ok(commits)
+}
+
+/// Files changed in one revision ("Added trunk/x" style summary).
+#[tauri::command]
+pub(crate) async fn svn_revision_files(
+    repo: String,
+    rev: String,
+) -> Result<Vec<CommitFile>, String> {
+    crate::git::block(move || svn_revision_files_sync(repo, rev)).await
+}
+
+fn svn_revision_files_sync(repo: String, rev: String) -> Result<Vec<CommitFile>, String> {
+    let out = run_svn(
+        &repo,
+        &[arg("diff"), arg("--summarize"), arg("-c"), arg(&rev)],
+    )?;
+    let mut files = Vec::new();
+    for line in out.lines() {
+        // "Modified   trunk/foo.pas" / "Copied   trunk/b (from trunk/a, 122)"
+        let (word, rest) = match line.split_once(char::is_whitespace) {
+            Some((w, r)) => (w, r.trim_start()),
+            None => continue,
+        };
+        let c = word.chars().next().unwrap_or('M');
+        let status = match c {
+            'A' => 'A',
+            'M' => 'M',
+            'D' => 'D',
+            'C' => 'R', // Copied = rename
+            _ => 'M',
+        };
+        let path = match rest.find(" (from") {
+            Some(i) => rest[..i].to_string(),
+            None => rest.to_string(),
+        };
+        if path.is_empty() {
+            continue;
+        }
+        files.push(CommitFile { status, path });
+    }
+    Ok(files)
+}
+
+/// The change a revision made to one file (vs the previous revision).
+#[tauri::command]
+pub(crate) async fn svn_revision_file_diff(
+    repo: String,
+    rev: String,
+    path: String,
+) -> Result<Vec<DiffLine>, String> {
+    crate::git::block(move || svn_revision_file_diff_sync(repo, rev, path)).await
+}
+
+fn svn_revision_file_diff_sync(
+    repo: String,
+    rev: String,
+    path: String,
+) -> Result<Vec<DiffLine>, String> {
+    let out = run_svn(
+        &repo,
+        &[arg("diff"), arg("-c"), arg(&rev), arg("--"), arg(&path)],
+    )?;
+    Ok(parse_unified_diff(&out))
+}
+
+/// File content at a specific revision.
+#[tauri::command]
+pub(crate) async fn svn_revision_file_content(
+    repo: String,
+    rev: String,
+    path: String,
+) -> Result<String, String> {
+    crate::git::block(move || svn_revision_file_content_sync(repo, rev, path)).await
+}
+
+fn svn_revision_file_content_sync(
+    repo: String,
+    rev: String,
+    path: String,
+) -> Result<String, String> {
+    run_svn(
+        &repo,
+        &[arg("cat"), arg("-r"), arg(&rev), arg("--"), arg(&path)],
+    )
 }
 
 /// Working-copy diff for one file (unified, parsed to DiffLine).

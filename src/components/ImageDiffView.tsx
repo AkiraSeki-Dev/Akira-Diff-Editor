@@ -81,13 +81,23 @@ export default function ImageDiffView({
     setLoading(true);
     try {
       const [bNew, bOld] = await Promise.all([
-        git.imageBytes(repo.path, commit ? `git:${commit.hash}` : "disk", path),
+        git.imageBytes(
+          repo.path,
+          commit
+            ? isSvn
+              ? `svn:rev:${commit.hash}`
+              : `git:${commit.hash}`
+            : "disk",
+          path
+        ),
         isUntracked
           ? Promise.resolve(null)
           : git.imageBytes(
               repo.path,
               commit
-                ? `git:${commit.hash}^`
+                ? isSvn
+                  ? `svn:rev:${Number(commit.hash) - 1}`
+                  : `git:${commit.hash}^`
                 : isSvn
                   ? "svn:base"
                   : isStaged

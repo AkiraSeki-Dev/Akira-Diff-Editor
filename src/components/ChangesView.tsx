@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { Repo as RepoT } from "../store/useAppStore";
 import { useAppStore } from "../store/useAppStore";
 import { git } from "../lib/git";
+import { svn } from "../lib/svn";
 import type { ChangedFile } from "../lib/git";
 
 interface Props {
@@ -122,6 +123,15 @@ export default function ChangesView({ repo, onRefresh }: Props) {
     setCommitting(true);
     setBusy("Committing…");
     try {
+      if (isSvn) {
+        // SVN commits the whole working copy — no staging, no push.
+        await svn.commit(repo.path, fullMessage);
+        setSummary("");
+        setDescription("");
+        showToast("Committed to SVN");
+        onRefresh();
+        return;
+      }
       await git.commit(repo.path, fullMessage);
       setSummary("");
       setDescription("");
@@ -202,19 +212,21 @@ export default function ChangesView({ repo, onRefresh }: Props) {
         </section>
       </div>
 
-      {isSvn ? (
-        <div className="svn-hint">
-          SVN working copy — no staging or committing here. Save your edits in
-          the diff, then commit from your SVN client.
-        </div>
-      ) : (
       <div className="commit-panel">
         <input
           className="commit-summary"
           value={summary}
           onChange={(e) => setSummary(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && commit()}
-          placeholder={`Summary (required) — commit ${staged.length} staged file${staged.length === 1 ? "" : "s"}`}
+          placeholder={
+            isSvn
+              ? `Summary (required) — commit ${unstaged.length} changed file${
+                  unstaged.length === 1 ? "" : "s"
+                }`
+              : `Summary (required) — commit ${staged.length} staged file${
+                  staged.length === 1 ? "" : "s"
+                }`
+          }
         />
         <textarea
           className="commit-message"
@@ -225,20 +237,21 @@ export default function ChangesView({ repo, onRefresh }: Props) {
         />
         <div className="commit-panel-actions">
           <span className="commit-hint">
-            {staged.length === 0
-              ? "Stage changes to commit"
-              : `${staged.length} staged`}
+            {isSvn
+              ? `${unstaged.length} changed — whole working copy commits`
+              : staged.length === 0
+                ? "Stage changes to commit"
+                : `${staged.length} staged`}
           </span>
           <button
             className="btn btn-primary"
             onClick={commit}
-            disabled={committing}
+            disabled={committing || (isSvn && unstaged.length === 0)}
           >
-            {committing ? "Committing…" : "Commit & push"}
+            {committing ? "Committing…" : isSvn ? "Commit" : "Commit & push"}
           </button>
         </div>
       </div>
-      )}
 
       {ctxMenu && (
         <div

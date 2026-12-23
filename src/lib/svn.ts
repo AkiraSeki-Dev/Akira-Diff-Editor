@@ -1,9 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { RepoStatus, DiffLine } from "./git";
+import type { RepoStatus, DiffLine, Commit, CommitFile } from "./git";
 
 /**
- * Typed wrappers around the Tauri SVN commands (view + edit only).
- * Reuses the git status/diff shapes so the UI code stays shared.
+ * Typed wrappers around the Tauri SVN commands.
+ * Reuses the git status/diff/commit shapes so the UI code stays shared.
  */
 export const svn = {
   open: (path: string) => invoke<string>("svn_open", { path }),
@@ -14,4 +14,15 @@ export const svn = {
     invoke<string>("svn_file_content", { repo, path, source }),
   saveFile: (repo: string, path: string, contents: string) =>
     invoke<void>("svn_save_file", { repo, path, contents }),
+  commit: (repo: string, message: string) =>
+    invoke<void>("svn_commit", { repo, message }),
+  update: (repo: string) => invoke<string>("svn_update", { repo }),
+  log: (repo: string, limit = 50) =>
+    invoke<Commit[]>("svn_log", { repo, limit }),
+  revisionFiles: (repo: string, rev: string) =>
+    invoke<CommitFile[]>("svn_revision_files", { repo, rev }),
+  revisionFileDiff: (repo: string, rev: string, path: string) =>
+    invoke<DiffLine[]>("svn_revision_file_diff", { repo, rev, path }),
+  revisionFileContent: (repo: string, rev: string, path: string) =>
+    invoke<string>("svn_revision_file_content", { repo, rev, path }),
 };

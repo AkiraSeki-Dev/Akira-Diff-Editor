@@ -754,6 +754,11 @@ fn repo_image_bytes_sync(
         crate::svn::run_svn(&repo, &[arg("cat"), arg("--"), arg(&path)])
             .ok()
             .map(|s| s.into_bytes())
+    } else if let Some(r) = refspec.strip_prefix("svn:rev:") {
+        let mut args = vec![arg("cat"), arg("-r"), arg(r)];
+        args.push(arg("--"));
+        args.push(arg(&path));
+        crate::svn::run_svn(&repo, &args).ok().map(|s| s.into_bytes())
     } else {
         return Err(format!("unknown refspec: {refspec}"));
     };

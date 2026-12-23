@@ -164,6 +164,21 @@ export default function RepoView({ repo }: { repo: Repo }) {
     }
   };
 
+  // SVN's equivalent of fetch/pull: pull the latest from the repository.
+  const doSvnUpdate = async () => {
+    setBusy("Updating…");
+    try {
+      await svn.update(repo.path);
+      setLastSynced(Date.now());
+      showToast("Updated");
+      await refresh();
+    } catch (e) {
+      showToast(`Update failed: ${String(e)}`);
+    } finally {
+      setBusy(null);
+    }
+  };
+
   return (
     <div className="repo-view">
       <div className="repo-header">
@@ -173,20 +188,24 @@ export default function RepoView({ repo }: { repo: Repo }) {
               <span className="hb-icon">S</span>
               <span className="hb-text">
                 <span className="hb-weak">SVN working copy</span>
-                <span className="hb-strong">{repo.name}</span>
+                <span className="hb-strong">{status?.branch ?? "…"}</span>
               </span>
             </button>
             <span className="header-divider" />
             <button
               className="header-btn"
-              onClick={refresh}
+              onClick={doSvnUpdate}
               disabled={busy !== null}
-              title="Re-read svn status"
+              title="Update the working copy from the repository"
             >
-              <span className="hb-icon">⟳</span>
+              <span className="hb-icon">↓</span>
               <span className="hb-text">
-                <span className="hb-strong">Refresh</span>
-                <span className="hb-weak">svn status</span>
+                <span className="hb-strong">Update</span>
+                <span className="hb-weak">
+                  {lastSynced === null
+                    ? "svn update"
+                    : `Last updated ${timeAgo(lastSynced)}`}
+                </span>
               </span>
             </button>
           </div>
@@ -281,14 +300,12 @@ export default function RepoView({ repo }: { repo: Repo }) {
           >
             Changes
           </button>
-          {!isSvn && (
-            <button
-              className={`tab ${activeTab === "history" ? "active" : ""}`}
-              onClick={() => setTab("history")}
-            >
-              History
-            </button>
-          )}
+          <button
+            className={`tab ${activeTab === "history" ? "active" : ""}`}
+            onClick={() => setTab("history")}
+          >
+            History
+          </button>
         </div>
 
       </div>

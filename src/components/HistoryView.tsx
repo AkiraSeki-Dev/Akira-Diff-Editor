@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { Repo } from "../store/useAppStore";
 import { useAppStore } from "../store/useAppStore";
 import { git } from "../lib/git";
+import { svn } from "../lib/svn";
 import type { Commit } from "../lib/git";
 
 interface Props {
@@ -22,21 +23,27 @@ export default function HistoryView({ repo }: Props) {
   const historyFile = useAppStore((s) => s.historyFile);
   const setHistoryFile = useAppStore((s) => s.setHistoryFile);
   const [commits, setCommits] = useState<Commit[] | null>(null);
+  const isSvn = repo.kind === "svn";
 
   useEffect(() => {
     setCommits(null);
-    git
-      .log(repo.path, 200)
+    (isSvn
+      ? svn.log(repo.path, 200)
+      : git.log(repo.path, 200)
+    )
       .then(setCommits)
       .catch((e) => showToast(`Could not load history: ${String(e)}`));
-  }, [repo.path, showToast]);
+  }, [repo.path, isSvn, showToast]);
 
-  // When a commit is selected, load its files and auto-select the first.
+  // When a commit/revision is selected, load its files and auto-select
+  // the first.
   useEffect(() => {
     if (!historyCommit) return;
     let cancelled = false;
-    git
-      .commitFiles(repo.path, historyCommit.hash)
+    (isSvn
+      ? svn.revisionFiles(repo.path, historyCommit.hash)
+      : git.commitFiles(repo.path, historyCommit.hash)
+    )
       .then((files) => {
         if (cancelled) return;
         setHistoryFiles(files);
@@ -54,6 +61,7 @@ export default function HistoryView({ repo }: Props) {
   }, [
     historyCommit,
     repo.path,
+    isSvn,
     showToast,
     setHistoryFiles,
     setHistoryFile,
@@ -96,7 +104,7 @@ export default function HistoryView({ repo }: Props) {
               {historyCommit.author} committed {historyCommit.date}
             </div>
             <code className="history-detail-hash">
-              {historyCommit.hash}
+              {historyCommit.shortHash}
             </code>
             <div className="history-filecount">
               {historyFiles === null
