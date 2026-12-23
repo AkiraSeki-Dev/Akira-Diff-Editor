@@ -1004,6 +1004,78 @@
   color: var(--color-text-tertiary);
 }
 
+/* ---------- Image diff (2-up comparison) ---------- */
+
+.imgdiff-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px;
+}
+.imgdiff-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+.imgdiff-card {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.imgdiff-tag {
+  font-size: 11px;
+  font-weight: 500;
+  align-self: flex-start;
+}
+.imgdiff-tag.old {
+  color: #ffa198;
+}
+.imgdiff-tag.new {
+  color: #7ee787;
+}
+.imgdiff-frame {
+  width: 100%;
+  min-height: 120px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  padding: 8px;
+}
+.imgdiff-img {
+  max-width: 100%;
+  max-height: 55vh;
+  object-fit: contain;
+}
+.imgdiff-empty {
+  font-size: 12px;
+  color: var(--color-text-tertiary);
+  text-align: center;
+  padding: 32px 16px;
+}
+.imgdiff-cap {
+  font-size: 11px;
+  font-family: var(--font-mono, monospace);
+  color: var(--color-text-tertiary);
+}
+.imgdiff-delta {
+  flex-shrink: 0;
+  align-self: center;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  text-align: center;
+  white-space: nowrap;
+}
+.imgdiff-delta-label {
+  font-size: 11px;
+  color: var(--color-text-tertiary);
+}
+
 /* ---------- Modal ---------- */
 
 .modal-backdrop {

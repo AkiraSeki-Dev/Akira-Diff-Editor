@@ -77,6 +77,8 @@ export const git = {
     invoke<DiffLine[]>("repo_commit_file_diff", { repo, hash, path }),
   refFile: (repo: string, refspec: string, path: string) =>
     invoke<string>("repo_ref_file", { repo, refspec, path }),
+  imageBytes: (repo: string, refspec: string, path: string) =>
+    invoke<string | null>("repo_image_bytes", { repo, refspec, path }),
   clone: (url: string, dest: string) =>
     invoke<string>("repo_clone", { url, dest }),
   readFile: (repo: string, path: string) =>

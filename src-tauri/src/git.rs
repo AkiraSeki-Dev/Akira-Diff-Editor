@@ -30,6 +30,25 @@ fn run_git(repo: Option<&str>, args: &[String]) -> Result<String, String> {
     }
 }
 
+/// Like `run_git` but keeps stdout as raw bytes (for binary file content).
+fn run_git_bytes(repo: Option<&str>, args: &[String]) -> Result<Vec<u8>, String> {
+    let mut cmd = Command::new("git");
+    cmd.args(args);
+    if let Some(dir) = repo {
+        cmd.current_dir(dir);
+    }
+    let out = cmd.output().map_err(|e| format!("failed to run git: {e}"))?;
+    let stderr = String::from_utf8_lossy(&out.stderr).to_string();
+    if out.status.success() {
+        Ok(out.stdout)
+    } else {
+        Err(format!(
+            "{}",
+            stderr.trim().lines().next().unwrap_or("git command failed")
+        ))
+    }
+}
+
 /// `git diff --no-index` exits 1 when files differ — not an error.
 fn run_git_diff(repo: &str, args: &[String]) -> Result<String, String> {
     let out = Command::new("git")
@@ -611,6 +630,37 @@ pub(crate) fn repo_ref_file(
 ) -> Result<String, String> {
     let spec = format!("{}:{}", refspec, path);
     run_git(Some(&repo), &[arg("show"), arg(&spec)])
+}
+
+/// Binary file content as base64, for image previews. `refspec` is one of:
+///   "disk"          — the working-copy file on disk
+///   "git:<ref>"     — git show <ref>:<path>  (ref may be "" for the index)
+///   "svn:base"      — svn cat (pristine copy)
+/// Returns None when the file doesn't exist at that ref.
+#[tauri::command]
+pub(crate) fn repo_image_bytes(
+    repo: String,
+    refspec: String,
+    path: String,
+) -> Result<Option<String>, String> {
+    let bytes: Option<Vec<u8>> = if refspec == "disk" {
+        let p = resolve_in_repo(&repo, &path)?;
+        std::fs::read(&p).ok()
+    } else if let Some(r) = refspec.strip_prefix("git:") {
+        // r == "" means the index: "git:" -> spec ":path"
+        let spec = format!("{}:{}", r, path);
+        run_git_bytes(Some(&repo), &[arg("show"), arg(&spec)].as_slice()).ok()
+    } else if refspec == "svn:base" {
+        crate::svn::run_svn(&repo, &[arg("cat"), arg("--"), arg(&path)])
+            .ok()
+            .map(|s| s.into_bytes())
+    } else {
+        return Err(format!("unknown refspec: {refspec}"));
+    };
+    Ok(bytes.map(|v| {
+        use base64::Engine;
+        base64::engine::general_purpose::STANDARD.encode(v)
+    }))
 }
 
 #[tauri::command]

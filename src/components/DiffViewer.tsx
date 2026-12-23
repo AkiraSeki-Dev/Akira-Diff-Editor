@@ -3,6 +3,7 @@ import type { Repo } from "../store/useAppStore";
 import { useAppStore } from "../store/useAppStore";
 import { git, type DiffLine } from "../lib/git";
 import { svn } from "../lib/svn";
+import ImageDiffView, { isImagePath } from "./ImageDiffView";
 
 interface Props {
   repo: Repo;
@@ -72,7 +73,14 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
   const taRef = useRef<HTMLTextAreaElement>(null);
   const syncing = useRef(false);
 
+  const isImage = isImagePath(path);
+
   const load = useCallback(async () => {
+    // Binary files don't go through the text diff pipeline.
+    if (isImage) {
+      setLoaded(true);
+      return;
+    }
     try {
       const [diff, newSide, oldSide] = commit
         ? await Promise.all([
@@ -119,7 +127,7 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     } finally {
       setLoaded(true);
     }
-  }, [commit, repo.path, path, isSvn, isStaged, isUntracked, showToast, setDirtyFile]);
+  }, [commit, repo.path, path, isSvn, isStaged, isUntracked, isImage, showToast, setDirtyFile]);
 
   useEffect(() => {
     setLoaded(false);
@@ -358,6 +366,32 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
       showToast(`Discard failed: ${String(e)}`);
     }
   };
+
+  // Image files get the 2-up preview instead of the text diff.
+  if (isImage) {
+    return (
+      <div className="diff-view">
+        <div className="diff-view-header">
+          <span className="diff-view-path">{path}</span>
+          <span className="diff-view-mode">
+            {commit
+              ? `Commit ${commit.hash.slice(0, 7)} (read-only)`
+              : isUntracked
+                ? "New file"
+                : "Image"}
+          </span>
+        </div>
+        <ImageDiffView
+          repo={repo}
+          path={path}
+          commit={commit}
+          isSvn={isSvn}
+          isStaged={!!isStaged}
+          isUntracked={!!isUntracked}
+        />
+      </div>
+    );
+  }
 
   const oldLines = oldText.split("\n");
   const newLines = newText.split("\n");

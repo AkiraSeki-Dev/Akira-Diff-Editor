@@ -12,7 +12,7 @@ fn arg(s: &str) -> String {
     s.to_string()
 }
 
-fn run_svn(cwd: &str, args: &[String]) -> Result<String, String> {
+pub(crate) fn run_svn(cwd: &str, args: &[String]) -> Result<String, String> {
     let out = Command::new("svn")
         .args(args)
         .current_dir(cwd)

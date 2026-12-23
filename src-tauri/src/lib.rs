@@ -50,6 +50,7 @@ pub fn run() {
             git::repo_commit_files,
             git::repo_commit_file_diff,
             git::repo_ref_file,
+            git::repo_image_bytes,
             git::repo_clone,
             git::repo_file_content,
             git::repo_read_file,
