@@ -577,21 +577,22 @@ export default function RepoView({ repo }: { repo: Repo }) {
         </div>
         )}
 
-        <div className="tabs">
-          <button
-            className={`tab ${activeTab === "changes" ? "active" : ""}`}
-            onClick={() => setTab("changes")}
-          >
-            Changes
-          </button>
-          <button
-            className={`tab ${activeTab === "history" ? "active" : ""}`}
-            onClick={() => setTab("history")}
-          >
-            History
-          </button>
-        </div>
+      </div>
 
+      {/* Full-width tab row under the header, above the pane content. */}
+      <div className="tabs">
+        <button
+          className={`tab ${activeTab === "changes" ? "active" : ""}`}
+          onClick={() => setTab("changes")}
+        >
+          Changes
+        </button>
+        <button
+          className={`tab ${activeTab === "history" ? "active" : ""}`}
+          onClick={() => setTab("history")}
+        >
+          History
+        </button>
       </div>
 
       <div className="repo-body">
