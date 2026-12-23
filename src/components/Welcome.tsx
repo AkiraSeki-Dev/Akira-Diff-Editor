@@ -2,6 +2,7 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import wordmark from "../assets/akira-logo.png";
 import { useAppStore, baseName, type Repo } from "../store/useAppStore";
 import { appInfo, git } from "../lib/git";
+import { svn } from "../lib/svn";
 import { useEffect, useState } from "react";
 
 export default function Welcome() {
@@ -23,12 +24,20 @@ export default function Welcome() {
     try {
       const picked = await openDialog({ directory: true, multiple: false });
       if (typeof picked !== "string") return;
-      const top = await git.open(picked);
-      const repo: Repo = { id: top, name: baseName(top), path: top };
+      // Try git first, then SVN — the picker works for either.
+      let top: string;
+      let kind: "git" | "svn" = "git";
+      try {
+        top = await git.open(picked);
+      } catch {
+        top = await svn.open(picked);
+        kind = "svn";
+      }
+      const repo: Repo = { id: top, name: baseName(top), path: top, kind };
       addRepo(repo);
       selectRepo(repo.id);
     } catch (e) {
-      showToast(`Not a git repository: ${String(e)}`);
+      showToast(`Not a git or SVN working copy: ${String(e)}`);
     }
   };
 

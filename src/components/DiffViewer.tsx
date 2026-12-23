@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Repo } from "../store/useAppStore";
 import { useAppStore } from "../store/useAppStore";
 import { git, type DiffLine } from "../lib/git";
+import { svn } from "../lib/svn";
 
 interface Props {
   repo: Repo;
@@ -22,13 +23,19 @@ export default function DiffViewer({ repo, path, onRefresh }: Props) {
   const setDirtyFile = useAppStore((s) => s.setDirtyFile);
   const showToast = useAppStore((s) => s.showToast);
 
+  const isSvn = repo.kind === "svn";
   const file = status?.files.find((f) => f.path === path);
-  const isUntracked =
-    file?.indexStatus === "?" && file?.worktreeStatus === "?";
+  const isUntracked = isSvn
+    ? file?.worktreeStatus === "?"
+    : file?.indexStatus === "?" && file?.worktreeStatus === "?";
   // If a file has both staged and unstaged changes, show the working-tree
-  // side (what the user is about to stage next).
+  // side (what the user is about to stage next). SVN has no staging.
   const isStaged =
-    !isUntracked && !!file && file.indexStatus !== " " && file.worktreeStatus === " ";
+    !isSvn &&
+    !isUntracked &&
+    !!file &&
+    file.indexStatus !== " " &&
+    file.worktreeStatus === " ";
 
   const [oldText, setOldText] = useState("");
   const [newText, setNewText] = useState("");
@@ -49,21 +56,31 @@ export default function DiffViewer({ repo, path, onRefresh }: Props) {
   const load = useCallback(async () => {
     try {
       const [diff, newSide, oldSide] = await Promise.all([
-        git.diffFile(repo.path, path, isStaged, !!isUntracked),
-        git.fileContent(repo.path, path, isUntracked ? "worktree" : isStaged ? "index" : "worktree").catch(
-          () => ""
-        ),
-        isUntracked
-          ? Promise.resolve("")
-          : git.fileContent(repo.path, path, isStaged ? "head" : "index").catch(
+        isSvn
+          ? svn.diffFile(repo.path, path)
+          : git.diffFile(repo.path, path, isStaged, !!isUntracked),
+        isSvn
+          ? svn.fileContent(repo.path, path, "worktree").catch(() => "")
+          : git.fileContent(repo.path, path, isUntracked ? "worktree" : isStaged ? "index" : "worktree").catch(
               () => ""
             ),
+        isUntracked
+          ? Promise.resolve("")
+          : isSvn
+            ? svn.fileContent(repo.path, path, "base").catch(() => "")
+            : git.fileContent(repo.path, path, isStaged ? "head" : "index").catch(
+                () => ""
+              ),
       ]);
       const adds = new Set<number>();
       const dels = new Set<number>();
       for (const l of diff) {
         if (l.kind === "add" && l.newLine != null) adds.add(l.newLine);
         if (l.kind === "del" && l.oldLine != null) dels.add(l.oldLine);
+      }
+      // svn produces no diff for unversioned files — highlight them all.
+      if (isSvn && isUntracked && diff.length === 0) {
+        for (let i = 1; i <= newSide.split("\n").length; i++) adds.add(i);
       }
       setDiffLines(diff);
       setNewText(newSide);
@@ -78,7 +95,7 @@ export default function DiffViewer({ repo, path, onRefresh }: Props) {
     } finally {
       setLoaded(true);
     }
-  }, [repo.path, path, isStaged, isUntracked, showToast, setDirtyFile]);
+  }, [repo.path, path, isSvn, isStaged, isUntracked, showToast, setDirtyFile]);
 
   useEffect(() => {
     setLoaded(false);
@@ -167,7 +184,9 @@ export default function DiffViewer({ repo, path, onRefresh }: Props) {
   const save = async () => {
     setSaving(true);
     try {
-      await git.saveFile(repo.path, path, newText);
+      await (isSvn
+        ? svn.saveFile(repo.path, path, newText)
+        : git.saveFile(repo.path, path, newText));
       setDirty(false);
       setDirtyFile(null);
       showToast(`Saved ${path}`);
@@ -201,10 +220,14 @@ export default function DiffViewer({ repo, path, onRefresh }: Props) {
         <span className="diff-view-path">{path}</span>
         <span className="diff-view-mode">
           {isUntracked
-            ? "New file"
+            ? isSvn
+              ? "Unversioned file"
+              : "New file"
             : isStaged
               ? "Staged changes"
-              : "Working changes"}
+              : isSvn
+                ? "Working copy changes"
+                : "Working changes"}
         </span>
         {dirty && <span className="diff-unsaved">● Unsaved</span>}
         <span className="diff-hunknav">

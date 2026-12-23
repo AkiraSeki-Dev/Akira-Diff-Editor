@@ -5,6 +5,7 @@ use serde::Serialize;
 // `#[tauri::command]` macro's hidden helpers collide with them).
 mod git;
 mod repos;
+mod svn;
 
 /// Minimal app metadata, used to verify IPC works end-to-end.
 #[derive(Serialize)]
@@ -56,6 +57,11 @@ pub fn run() {
             git::open_url,
             repos::repos_load,
             repos::repos_save,
+            svn::svn_open,
+            svn::svn_status,
+            svn::svn_diff_file,
+            svn::svn_file_content,
+            svn::svn_save_file,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

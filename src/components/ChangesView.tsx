@@ -26,13 +26,14 @@ export default function ChangesView({ repo, onRefresh }: Props) {
   const [description, setDescription] = useState("");
   const [committing, setCommitting] = useState(false);
 
+  const isSvn = repo.kind === "svn";
   const files = status?.files ?? [];
-  const staged = files.filter(
-    (f) => f.indexStatus !== " " && f.indexStatus !== "?"
-  );
-  const unstaged = files.filter(
-    (f) => f.worktreeStatus !== " " || f.indexStatus === "?"
-  );
+  const staged = isSvn
+    ? []
+    : files.filter((f) => f.indexStatus !== " " && f.indexStatus !== "?");
+  const unstaged = isSvn
+    ? files
+    : files.filter((f) => f.worktreeStatus !== " " || f.indexStatus === "?");
 
   const act = async (label: string, fn: () => Promise<unknown>) => {
     setBusy(label);
@@ -131,7 +132,9 @@ export default function ChangesView({ repo, onRefresh }: Props) {
 
         <section>
           <div className="changes-section-label">
-            Not staged for commit · {unstaged.length}
+            {isSvn
+              ? `SVN changes · ${unstaged.length}`
+              : `Not staged for commit · ${unstaged.length}`}
           </div>
           {unstaged.length === 0 && staged.length === 0 ? (
             <div className="changes-empty">
@@ -147,14 +150,20 @@ export default function ChangesView({ repo, onRefresh }: Props) {
                 selected={selectedFile === f.path}
                 dirty={dirtyFile === f.path}
                 onClick={() => selectFile(f.path)}
-                onStage={() => stage(f.path)}
-                onDiscard={() => discard(f)}
+                onStage={isSvn ? undefined : () => stage(f.path)}
+                onDiscard={isSvn ? undefined : () => discard(f)}
               />
             ))
           )}
         </section>
       </div>
 
+      {isSvn ? (
+        <div className="svn-hint">
+          SVN working copy — no staging or committing here. Save your edits in
+          the diff, then commit from your SVN client.
+        </div>
+      ) : (
       <div className="commit-panel">
         <input
           className="commit-summary"
@@ -185,6 +194,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
           </button>
         </div>
       </div>
+      )}
     </div>
   );
 }
@@ -205,7 +215,7 @@ function FileRow({
   onClick: () => void;
   onStage?: () => void;
   onUnstage?: () => void;
-  onDiscard: () => void;
+  onDiscard?: () => void;
   unstageLabel?: string;
 }) {
   const badge =
@@ -213,10 +223,10 @@ function FileRow({
       ? "U"
       : file.indexStatus !== " "
         ? file.indexStatus
-        : file.worktreeStatus === "D"
-          ? "D"
-          : file.worktreeStatus === "?"
-            ? "U"
+        : file.worktreeStatus === "?"
+          ? "U"
+          : file.worktreeStatus !== " "
+            ? file.worktreeStatus
             : "M";
 
   return (
@@ -247,13 +257,15 @@ function FileRow({
             U
           </button>
         )}
-        <button
-          className="icon-btn"
-          title="Discard changes"
-          onClick={onDiscard}
-        >
-          D
-        </button>
+        {onDiscard && (
+          <button
+            className="icon-btn"
+            title="Discard changes"
+            onClick={onDiscard}
+          >
+            D
+          </button>
+        )}
         <span className="file-badge">{badge}</span>
       </span>
     </div>

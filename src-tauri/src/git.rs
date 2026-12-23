@@ -46,7 +46,7 @@ fn run_git_diff(repo: &str, args: &[String]) -> Result<String, String> {
 }
 
 /// Join a repo-relative path to the repo dir, rejecting escapes.
-fn resolve_in_repo(repo: &str, rel: &str) -> Result<PathBuf, String> {
+pub(crate) fn resolve_in_repo(repo: &str, rel: &str) -> Result<PathBuf, String> {
     let p = Path::new(rel);
     if p.is_absolute() {
         return Err("absolute paths are not allowed".into());
@@ -404,7 +404,7 @@ pub(crate) fn repo_branch_create(repo: String, name: String) -> Result<String, S
     run_git(Some(&repo), &[arg("checkout"), arg("-b"), arg(&name)])
 }
 
-fn parse_unified_diff(out: &str) -> Vec<DiffLine> {
+pub(crate) fn parse_unified_diff(out: &str) -> Vec<DiffLine> {
     let mut lines: Vec<DiffLine> = Vec::new();
     let mut old_no: Option<u32> = None;
     let mut new_no: Option<u32> = None;
@@ -473,6 +473,8 @@ fn parse_unified_diff(out: &str) -> Vec<DiffLine> {
             });
         } else if line.starts_with("diff ")
             || line.starts_with("index ")
+            || line.starts_with("Index: ") // svn header line
+            || line.starts_with("===") // svn header line
             || line.starts_with("--- ")
             || line.starts_with("+++ ")
             || line.starts_with("new file")

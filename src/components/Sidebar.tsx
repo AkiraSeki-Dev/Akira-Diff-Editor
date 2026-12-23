@@ -7,6 +7,7 @@ import {
   type Repo,
 } from "../store/useAppStore";
 import { git } from "../lib/git";
+import { svn } from "../lib/svn";
 
 export default function Sidebar() {
   const repos = useAppStore((s) => s.repos);
@@ -21,12 +22,20 @@ export default function Sidebar() {
     try {
       const picked = await openDialog({ directory: true, multiple: false });
       if (typeof picked !== "string") return;
-      const top = await git.open(picked);
-      const repo: Repo = { id: top, name: baseName(top), path: top };
+      // Try git first, then SVN — the picker works for either.
+      let top: string;
+      let kind: "git" | "svn" = "git";
+      try {
+        top = await git.open(picked);
+      } catch {
+        top = await svn.open(picked);
+        kind = "svn";
+      }
+      const repo: Repo = { id: top, name: baseName(top), path: top, kind };
       addRepo(repo);
       selectRepo(repo.id);
     } catch (e) {
-      showToast(`Not a git repository: ${String(e)}`);
+      showToast(`Not a git or SVN working copy: ${String(e)}`);
     }
   };
 

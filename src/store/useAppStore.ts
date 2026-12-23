@@ -11,6 +11,8 @@ export interface Repo {
   /** Folder name of the repo (base of the display name) */
   name: string;
   path: string;
+  /** Version control system; defaults to git for older saved lists. */
+  kind?: "git" | "svn";
   cloneUrl?: string;
   aliasPrefix?: string;
   aliasSuffix?: string;

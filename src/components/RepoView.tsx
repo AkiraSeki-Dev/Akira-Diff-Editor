@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { Repo } from "../store/useAppStore";
 import { useAppStore } from "../store/useAppStore";
 import { git, type UpstreamDiff } from "../lib/git";
+import { svn } from "../lib/svn";
 import ChangesView from "./ChangesView";
 import HistoryView from "./HistoryView";
 import DiffViewer from "./DiffViewer";
@@ -33,13 +34,18 @@ export default function RepoView({ repo }: { repo: Repo }) {
   const [lastSynced, setLastSynced] = useState<number | null>(null);
   const [upstreamDiff, setUpstreamDiff] = useState<UpstreamDiff | null>(null);
 
+  const isSvn = repo.kind === "svn";
+
   const refresh = useCallback(async () => {
     try {
-      const st = await git.status(repo.path);
+      const st = isSvn
+        ? await svn.status(repo.path)
+        : await git.status(repo.path);
       setStatus(st);
       setStatusError(null);
       // If the remote is ahead, work out what a pull would bring in.
-      if (st.behind > 0) {
+      // SVN has no upstream in this view — skip.
+      if (!isSvn && st.behind > 0) {
         try {
           setUpstreamDiff(await git.upstreamDiff(repo.path));
         } catch {
@@ -51,7 +57,7 @@ export default function RepoView({ repo }: { repo: Repo }) {
     } catch (e) {
       setStatusError(String(e));
     }
-  }, [repo.path, setStatus, setStatusError]);
+  }, [repo.path, isSvn, setStatus, setStatusError]);
 
   // Re-fetch on repo change AND on re-selecting the same repo (the nonce
   // bumps on every sidebar click, and selectRepo nulls the status).
@@ -133,6 +139,30 @@ export default function RepoView({ repo }: { repo: Repo }) {
   return (
     <div className="repo-view">
       <div className="repo-header">
+        {isSvn ? (
+          <div className="repo-header-left">
+            <button className="header-btn" disabled title="SVN working copy">
+              <span className="hb-icon">S</span>
+              <span className="hb-text">
+                <span className="hb-weak">SVN working copy</span>
+                <span className="hb-strong">{repo.name}</span>
+              </span>
+            </button>
+            <span className="header-divider" />
+            <button
+              className="header-btn"
+              onClick={refresh}
+              disabled={busy !== null}
+              title="Re-read svn status"
+            >
+              <span className="hb-icon">⟳</span>
+              <span className="hb-text">
+                <span className="hb-strong">Refresh</span>
+                <span className="hb-weak">svn status</span>
+              </span>
+            </button>
+          </div>
+        ) : (
         <div className="repo-header-left">
           <div className="branch-menu">
             <button className="header-btn" onClick={openBranchMenu}>
@@ -214,6 +244,7 @@ export default function RepoView({ repo }: { repo: Repo }) {
             </span>
           </button>
         </div>
+        )}
 
         <div className="tabs">
           <button
@@ -222,12 +253,14 @@ export default function RepoView({ repo }: { repo: Repo }) {
           >
             Changes
           </button>
-          <button
-            className={`tab ${activeTab === "history" ? "active" : ""}`}
-            onClick={() => setTab("history")}
-          >
-            History
-          </button>
+          {!isSvn && (
+            <button
+              className={`tab ${activeTab === "history" ? "active" : ""}`}
+              onClick={() => setTab("history")}
+            >
+              History
+            </button>
+          )}
         </div>
 
       </div>
