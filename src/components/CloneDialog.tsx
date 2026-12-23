@@ -166,6 +166,31 @@ export default function CloneDialog() {
     r.full.toLowerCase().includes(filter.trim().toLowerCase())
   );
 
+  // Group by owner: "Personal" (the signed-in login) first, then orgs.
+  const ghGroups = (() => {
+    const byOwner = new Map<string, GhRepo[]>();
+    for (const r of filtered) {
+      const o = r.full.split("/")[0];
+      let list = byOwner.get(o);
+      if (!list) {
+        list = [];
+        byOwner.set(o, list);
+      }
+      list.push(r);
+    }
+    const names = [...byOwner.keys()];
+    names.sort((a, b) => {
+      if (a === account?.login) return -1;
+      if (b === account?.login) return 1;
+      return a.localeCompare(b);
+    });
+    return names.map((o) => ({
+      owner: o,
+      personal: o === account?.login,
+      repos: byOwner.get(o)!,
+    }));
+  })();
+
   return (
     <Modal title="Clone repository" onClose={() => !cloning && setOpen(false)}>
       <div className="clone-tabs">
@@ -216,17 +241,29 @@ export default function CloneDialog() {
               {ghRepos !== null && !ghError && filtered.length === 0 && (
                 <div className="gh-empty">No repositories found</div>
               )}
-              {filtered.map((r) => (
-                <button
-                  key={r.full}
-                  className={`gh-row ${selected === r.full ? "selected" : ""}`}
-                  onClick={() => setSelected(r.full)}
-                >
-                  <span className="gh-row-icon">
-                    {r.isPrivate ? "🔒" : "📖"}
-                  </span>
-                  {r.full}
-                </button>
+              {ghGroups.map((g) => (
+                <div key={g.owner}>
+                  <div className="gh-owner-label">
+                    {g.personal ? "Personal" : g.owner}
+                    <span className="gh-owner-count">
+                      {g.repos.length}
+                    </span>
+                  </div>
+                  {g.repos.map((r) => (
+                    <button
+                      key={r.full}
+                      className={`gh-row ${
+                        selected === r.full ? "selected" : ""
+                      }`}
+                      onClick={() => setSelected(r.full)}
+                    >
+                      <span className="gh-row-icon">
+                        {r.isPrivate ? "🔒" : "📖"}
+                      </span>
+                      {r.name}
+                    </button>
+                  ))}
+                </div>
               ))}
             </div>
           </>
