@@ -858,12 +858,19 @@
 .history {
   flex-direction: row;
 }
-.history-list {
+/* Left column: filter bar + scrollable commit list. */
+.history-left {
   width: 200px;
   flex-shrink: 0;
-  overflow-y: auto;
   min-height: 0;
+  display: flex;
+  flex-direction: column;
   border-right: 1px solid var(--color-border);
+}
+.history-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
 }
 .history-side {
   flex: 1;
