@@ -160,18 +160,25 @@
 .repo-item:active {
   cursor: grabbing;
 }
-/* Pointer-drag ghost chip following the cursor. */
+/* Pointer-drag ghost: the whole row, lifted and following the cursor. */
 .repo-drag-ghost {
   position: fixed;
   z-index: 1000;
   pointer-events: none;
-  padding: 4px 10px;
-  font-size: 12px;
+  display: flex;
+  align-items: center;
+  padding: 8px 10px;
+  font-size: 13px;
   background: var(--color-surface-raised);
   border: 0.5px solid var(--color-border-secondary);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   color: var(--color-text-primary);
   white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+}
+/* The original row, dimmed while its ghost is in flight. */
+.repo-item.lifting {
+  opacity: 0.35;
 }
 /* Drop targets while dragging a repo. */
 .repo-group.dropping {

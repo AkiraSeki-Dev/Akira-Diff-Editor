@@ -129,7 +129,9 @@ export default function Sidebar() {
   // (empty drag → stop sign). Press + move > 5px starts the drag;
   // elementFromPoint finds the folder under the cursor.
   const [drag, setDrag] = useState<{
+    id: string;
     label: string;
+    w: number;
     x: number;
     y: number;
   } | null>(null);
@@ -149,6 +151,7 @@ export default function Sidebar() {
     if (e.button !== 0) return;
     const startX = e.clientX;
     const startY = e.clientY;
+    const rowWidth = (e.currentTarget as HTMLElement).clientWidth;
     let started = false;
     let lastTarget: string | null = null;
     const onMove = (ev: PointerEvent) => {
@@ -165,7 +168,13 @@ export default function Sidebar() {
         lastTarget = t;
         setDropTarget(t);
       }
-      setDrag({ label: displayAlias(repo), x: ev.clientX, y: ev.clientY });
+      setDrag({
+        id: repo.id,
+        label: displayAlias(repo),
+        w: rowWidth,
+        x: ev.clientX,
+        y: ev.clientY,
+      });
     };
     const onUp = (ev: PointerEvent) => {
       window.removeEventListener("pointermove", onMove);
@@ -189,7 +198,7 @@ export default function Sidebar() {
       onPointerDown={(e) => onRowPointerDown(e, repo)}
       className={`repo-item${nested ? " nested" : ""} ${
         repo.id === activeRepoId ? "active" : ""
-      }`}
+      }${drag?.id === repo.id ? " lifting" : ""}`}
       title="Click to open · drag onto a folder to file it"
       onClick={() => {
         if (suppressClick.current) return;
@@ -525,9 +534,13 @@ export default function Sidebar() {
       {drag && (
         <div
           className="repo-drag-ghost"
-          style={{ left: drag.x + 14, top: drag.y + 10 }}
+          style={{
+            left: Math.min(drag.x + 14, window.innerWidth - drag.w - 8),
+            top: drag.y + 8,
+            width: drag.w,
+          }}
         >
-          {drag.label}
+          <span className="repo-item-label">{drag.label}</span>
         </div>
       )}
     </aside>
