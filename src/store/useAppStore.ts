@@ -74,6 +74,8 @@ interface AppState {
   refreshNonce: number;
   selectedFile: string | null;
   diff: DiffLine[];
+  /** File with unsaved editor changes (null when everything is saved). */
+  dirtyFile: string | null;
   loading: boolean;
   busy: string | null;
   cloneDialogOpen: boolean;
@@ -107,6 +109,7 @@ interface AppState {
   setStatus: (s: RepoStatus | null) => void;
   setStatusError: (e: string | null) => void;
   setSelectedFile: (p: string | null) => void;
+  setDirtyFile: (p: string | null) => void;
   setDiff: (d: DiffLine[]) => void;
   setLoading: (b: boolean) => void;
   setBusy: (label: string | null) => void;
@@ -130,6 +133,7 @@ export const useAppStore = create<AppState>((set) => ({
   refreshNonce: 0,
   selectedFile: null,
   diff: [],
+  dirtyFile: null,
   loading: false,
   busy: null,
   cloneDialogOpen: false,
@@ -192,6 +196,7 @@ export const useAppStore = create<AppState>((set) => ({
       refreshNonce: s.refreshNonce + 1,
       selectedFile: null,
       diff: [],
+      dirtyFile: null,
     })),
   addRepo: (repo) =>
     set((s) => {
@@ -221,7 +226,8 @@ export const useAppStore = create<AppState>((set) => ({
   setTab: (tab) => set({ activeTab: tab }),
   setStatus: (s) => set({ status: s }),
   setStatusError: (e) => set({ statusError: e }),
-  setSelectedFile: (p) => set({ selectedFile: p, diff: [] }),
+  setSelectedFile: (p) => set({ selectedFile: p, diff: [], dirtyFile: null }),
+  setDirtyFile: (p) => set({ dirtyFile: p }),
   setDiff: (d) => set({ diff: d }),
   setLoading: (b) => set({ loading: b }),
   setBusy: (label) => set({ busy: label }),

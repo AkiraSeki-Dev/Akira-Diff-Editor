@@ -727,8 +727,34 @@
   color: var(--color-text-tertiary);
   white-space: nowrap;
 }
-.diff-view-header .btn {
+.diff-unsaved {
+  font-size: 11px;
+  font-weight: 500;
+  color: #d29922;
+  white-space: nowrap;
+}
+.diff-hunknav {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   margin-left: auto;
+}
+.diff-hunkcount {
+  font-size: 11px;
+  color: var(--color-text-tertiary);
+  min-width: 34px;
+  text-align: center;
+}
+.diff-row.flash {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+.file-dirty-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #d29922;
+  flex-shrink: 0;
 }
 .diff-split {
   flex: 1;

@@ -18,6 +18,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
   const statusError = useAppStore((s) => s.statusError);
   const selectedFile = useAppStore((s) => s.selectedFile);
   const setSelectedFile = useAppStore((s) => s.setSelectedFile);
+  const dirtyFile = useAppStore((s) => s.dirtyFile);
   const showToast = useAppStore((s) => s.showToast);
   const setBusy = useAppStore((s) => s.setBusy);
 
@@ -55,6 +56,17 @@ export default function ChangesView({ repo, onRefresh }: Props) {
     if (!window.confirm(`Discard all changes to ${f.path}? This ${label} — cannot be undone.`))
       return;
     act("Discarding", () => git.discard(repo.path, f.path));
+  };
+
+  // Warn before switching away from a file that has unsaved edits.
+  const selectFile = (p: string) => {
+    if (
+      dirtyFile &&
+      dirtyFile !== p &&
+      !window.confirm(`Discard unsaved changes in ${dirtyFile}?`)
+    )
+      return;
+    setSelectedFile(p);
   };
 
   const commit = async () => {
@@ -107,7 +119,8 @@ export default function ChangesView({ repo, onRefresh }: Props) {
                 key={f.path}
                 file={f}
                 selected={selectedFile === f.path}
-                onClick={() => setSelectedFile(f.path)}
+                dirty={dirtyFile === f.path}
+                onClick={() => selectFile(f.path)}
                 onUnstage={() => unstage(f.path)}
                 onDiscard={() => discard(f)}
                 unstageLabel="Unstage"
@@ -132,7 +145,8 @@ export default function ChangesView({ repo, onRefresh }: Props) {
                 key={f.path}
                 file={f}
                 selected={selectedFile === f.path}
-                onClick={() => setSelectedFile(f.path)}
+                dirty={dirtyFile === f.path}
+                onClick={() => selectFile(f.path)}
                 onStage={() => stage(f.path)}
                 onDiscard={() => discard(f)}
               />
@@ -178,6 +192,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
 function FileRow({
   file,
   selected,
+  dirty = false,
   onClick,
   onStage,
   onUnstage,
@@ -186,6 +201,7 @@ function FileRow({
 }: {
   file: ChangedFile;
   selected: boolean;
+  dirty?: boolean;
   onClick: () => void;
   onStage?: () => void;
   onUnstage?: () => void;
@@ -208,6 +224,9 @@ function FileRow({
       className={`file-row ${selected ? "selected" : ""}`}
       onClick={onClick}
     >
+      {dirty && (
+        <span className="file-dirty-dot" title="Unsaved changes" />
+      )}
       <span className="file-path">{file.path}</span>
       <span className="file-actions" onClick={(e) => e.stopPropagation()}>
         {onStage && (
