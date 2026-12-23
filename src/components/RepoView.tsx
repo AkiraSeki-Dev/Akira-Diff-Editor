@@ -3,6 +3,7 @@ import type { Repo } from "../store/useAppStore";
 import { useAppStore } from "../store/useAppStore";
 import { git, type UpstreamDiff, type RepoStatus } from "../lib/git";
 import { svn } from "../lib/svn";
+import { startColResize } from "../lib/resize";
 import ChangesView from "./ChangesView";
 import HistoryView from "./HistoryView";
 import DiffViewer from "./DiffViewer";
@@ -28,6 +29,8 @@ export default function RepoView({ repo }: { repo: Repo }) {
   const historyFile = useAppStore((s) => s.historyFile);
   const activeTab = useAppStore((s) => s.activeTab);
   const setTab = useAppStore((s) => s.setTab);
+  const leftWidth = useAppStore((s) => s.leftWidth);
+  const setLeftWidth = useAppStore((s) => s.setLeftWidth);
   const showToast = useAppStore((s) => s.showToast);
   const updateRepo = useAppStore((s) => s.updateRepo);
   const setBusy = useAppStore((s) => s.setBusy);
@@ -455,8 +458,22 @@ export default function RepoView({ repo }: { repo: Repo }) {
     </div>
   );
 
+  const startLeftResize = (e: React.MouseEvent) => {
+    // Parent is the .repo-body row; keep at least 420px for the diff pane.
+    const body = e.currentTarget.parentElement;
+    startColResize(e, {
+      min: 260,
+      max: (body?.clientWidth ?? 800) - 420,
+      get: () => leftWidth,
+      set: setLeftWidth,
+    });
+  };
+
   return (
-    <div className="repo-view">
+    <div
+      className="repo-view"
+      style={{ "--left-w": `${leftWidth}px` } as React.CSSProperties}
+    >
       <div className="repo-header">
         {isSvn ? (
           <div className="repo-header-left">
@@ -605,6 +622,11 @@ export default function RepoView({ repo }: { repo: Repo }) {
             <HistoryView repo={repo} onRefresh={refresh} />
           )}
         </div>
+        <div
+          className="pane-resizer"
+          title="Drag to resize"
+          onMouseDown={startLeftResize}
+        />
         <div className="repo-right">
           {activeTab === "history" ? (
             historyCommit && historyFile ? (

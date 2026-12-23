@@ -76,6 +76,10 @@ interface AppState {
   repos: Repo[];
   activeRepoId: string | null;
   activeTab: Tab;
+  /** Left pane width in px (Changes list / History columns). */
+  leftWidth: number;
+  /** History tab: commit-list column width in px. */
+  histListWidth: number;
   status: RepoStatus | null;
   statusError: string | null;
   /** In-progress git merge (conflicts to resolve), git repos only. */
@@ -122,6 +126,8 @@ interface AppState {
   openAliasDialog: (id: string) => void;
   closeAliasDialog: () => void;
   setTab: (tab: Tab) => void;
+  setLeftWidth: (w: number) => void;
+  setHistListWidth: (w: number) => void;
   setStatus: (s: RepoStatus | null) => void;
   setStatusError: (e: string | null) => void;
   setMerge: (m: MergeStatus | null) => void;
@@ -148,6 +154,8 @@ export const useAppStore = create<AppState>((set) => ({
   repos: [],
   activeRepoId: null,
   activeTab: "changes",
+  leftWidth: 420,
+  histListWidth: 200,
   status: null,
   statusError: null,
   merge: null,
@@ -252,6 +260,8 @@ export const useAppStore = create<AppState>((set) => ({
   openAliasDialog: (id) => set({ aliasDialogRepoId: id }),
   closeAliasDialog: () => set({ aliasDialogRepoId: null }),
   setTab: (tab) => set({ activeTab: tab }),
+  setLeftWidth: (w) => set({ leftWidth: w }),
+  setHistListWidth: (w) => set({ histListWidth: w }),
   setStatus: (s) => set({ status: s }),
   setStatusError: (e) => set({ statusError: e }),
   setMerge: (m) => set({ merge: m }),

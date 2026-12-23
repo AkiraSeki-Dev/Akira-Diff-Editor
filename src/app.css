@@ -282,7 +282,7 @@
   border-right: 1px solid var(--color-border);
   overflow: hidden;
   /* Full width of the left pane below — flush on both sides. */
-  width: 420px;
+  width: var(--left-w, 420px);
   flex-shrink: 0;
 }
 .header-btn {
@@ -349,7 +349,7 @@
 .tabs {
   display: flex;
   align-items: stretch;
-  width: 420px;
+  width: var(--left-w, 420px);
   flex-shrink: 0;
   border-left: 1px solid var(--color-border);
   border-right: 1px solid var(--color-border);
@@ -640,13 +640,46 @@
   display: flex;
   min-height: 0;
 }
+/* Width driven by the drag resizer (--left-w, set on .repo-view). */
 .repo-left {
-  width: 420px;
+  width: var(--left-w, 420px);
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
   min-height: 0;
-  border-right: 1px solid var(--color-border);
+}
+/* Draggable divider between the left pane and the diff pane. */
+.pane-resizer {
+  width: 4px;
+  flex-shrink: 0;
+  cursor: col-resize;
+  position: relative;
+  z-index: 5;
+}
+.pane-resizer::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+  background: var(--color-border);
+  transition: background 0.12s ease;
+}
+.pane-resizer:hover::after,
+body.resizing-col .pane-resizer::after {
+  background: var(--color-accent);
+}
+/* While dragging: lock the cursor and swallow pointer events so the
+   diff/textarea under the cursor can't grab the mouse or caret. */
+body.resizing-col,
+body.resizing-col * {
+  cursor: col-resize !important;
+}
+body.resizing-col * {
+  user-select: none !important;
+  pointer-events: none !important;
 }
 .repo-right {
   flex: 1;
@@ -885,12 +918,12 @@
 .history {
   flex-direction: row;
 }
+/* Commit-list column; width from the drag resizer (--hist-list-w). */
 .history-list {
-  width: 200px;
+  width: var(--hist-list-w, 200px);
   flex-shrink: 0;
   overflow-y: auto;
   min-height: 0;
-  border-right: 1px solid var(--color-border);
 }
 .history-side {
   flex: 1;
@@ -898,21 +931,6 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-}
-.history-side-head {
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--color-border);
-  background: var(--color-surface);
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.history-filecount {
-  margin-top: 6px;
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--color-text-tertiary);
 }
 .history-files {
   flex: 1;
@@ -969,27 +987,7 @@
   font-size: 11px;
   color: var(--color-text-tertiary);
 }
-.history-detail {
-  border-top: 1px solid var(--color-border);
-  background: var(--color-surface);
-  padding: 14px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.history-detail-msg {
-  font-size: 13px;
-  font-weight: 500;
-}
-.history-detail-meta {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-}
-.history-detail-hash {
-  font-family: var(--font-mono, monospace);
-  font-size: 11px;
-  color: var(--color-text-tertiary);
-}
+
 
 /* ---------- Split diff view ---------- */
 

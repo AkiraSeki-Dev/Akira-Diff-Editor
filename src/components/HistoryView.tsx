@@ -4,6 +4,7 @@ import { useAppStore } from "../store/useAppStore";
 import { git } from "../lib/git";
 import { svn } from "../lib/svn";
 import type { Commit } from "../lib/git";
+import { startColResize } from "../lib/resize";
 import PromptDialog from "./PromptDialog";
 
 interface Props {
@@ -35,6 +36,8 @@ export default function HistoryView({ repo, onRefresh }: Props) {
   const setHistoryFiles = useAppStore((s) => s.setHistoryFiles);
   const historyFile = useAppStore((s) => s.historyFile);
   const setHistoryFile = useAppStore((s) => s.setHistoryFile);
+  const histListWidth = useAppStore((s) => s.histListWidth);
+  const setHistListWidth = useAppStore((s) => s.setHistListWidth);
   const [commits, setCommits] = useState<Commit[] | null>(null);
   const isSvn = repo.kind === "svn";
   const [ctxFile, setCtxFile] = useState<{
@@ -278,8 +281,22 @@ export default function HistoryView({ repo, onRefresh }: Props) {
   // Narrowed reorder spec (the union type can't see canUp/canDown).
   const reorderSpec = dialog && dialog.kind === "reorder" ? dialog : null;
 
+  const startHistResize = (e: React.MouseEvent) => {
+    // Parent is the .history row; keep at least 160px for the file column.
+    const row = e.currentTarget.parentElement;
+    startColResize(e, {
+      min: 120,
+      max: (row?.clientWidth ?? 400) - 160,
+      get: () => histListWidth,
+      set: setHistListWidth,
+    });
+  };
+
   return (
-    <div className="history">
+    <div
+      className="history"
+      style={{ "--hist-list-w": `${histListWidth}px` } as React.CSSProperties}
+    >
       <div className="history-list">
         {commits.length === 0 ? (
           <div className="changes-empty">No commits yet.</div>
@@ -303,26 +320,14 @@ export default function HistoryView({ repo, onRefresh }: Props) {
       </div>
 
       {historyCommit && (
-        <div className="history-side">
-          <div className="history-side-head">
-            <div className="history-detail-msg">
-              {historyCommit.message}
-            </div>
-            <div className="history-detail-meta">
-              {historyCommit.author} committed {historyCommit.date}
-            </div>
-            <code className="history-detail-hash">
-              {historyCommit.shortHash}
-            </code>
-            <div className="history-filecount">
-              {historyFiles === null
-                ? "Loading files…"
-                : `${historyFiles.length} changed file${
-                    historyFiles.length === 1 ? "" : "s"
-                  }`}
-            </div>
-          </div>
-          <div className="history-files">
+        <>
+          <div
+            className="pane-resizer"
+            title="Drag to resize"
+            onMouseDown={startHistResize}
+          />
+          <div className="history-side">
+            <div className="history-files">
             {(historyFiles ?? []).map((f) => (
               <button
                 key={f.path}
@@ -338,8 +343,9 @@ export default function HistoryView({ repo, onRefresh }: Props) {
                 <span className="file-badge">{f.status}</span>
               </button>
             ))}
+            </div>
           </div>
-        </div>
+        </>
       )}
 
       {ctxFile && (
