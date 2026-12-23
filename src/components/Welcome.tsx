@@ -10,6 +10,9 @@ export default function Welcome() {
   const addRepo = useAppStore((s) => s.addRepo);
   const selectRepo = useAppStore((s) => s.selectRepo);
   const setCloneDialogOpen = useAppStore((s) => s.setCloneDialogOpen);
+  // Shared with RepoView: pick a tab here and the opened repo starts on it.
+  const activeTab = useAppStore((s) => s.activeTab);
+  const setTab = useAppStore((s) => s.setTab);
   const [info, setInfo] = useState<{ name: string; version: string } | null>(
     null
   );
@@ -42,27 +45,46 @@ export default function Welcome() {
   };
 
   return (
-    <div className="welcome">
-      <img src={wordmark} alt="AKIRA" className="welcome-wordmark" />
-      <div className="welcome-sub">GITHUB DESKTOP</div>
-
-      <div className="welcome-actions">
-        <button className="btn btn-primary" onClick={openRepo}>
-          Open existing repository
-        </button>
+    <div className="welcome-view">
+      {/* Same tab row as the repo view, so the pick carries over. */}
+      <div className="tabs">
         <button
-          className="btn btn-ghost"
-          onClick={() => setCloneDialogOpen(true)}
+          className={`tab ${activeTab === "changes" ? "active" : ""}`}
+          onClick={() => setTab("changes")}
         >
-          Clone from URL
+          Changes
+        </button>
+        <span className="tab-divider" />
+        <button
+          className={`tab ${activeTab === "history" ? "active" : ""}`}
+          onClick={() => setTab("history")}
+        >
+          History
         </button>
       </div>
 
-      {info && (
-        <div className="welcome-meta">
-          {info.name} v{info.version} · IPC connected
+      <div className="welcome">
+        <img src={wordmark} alt="AKIRA" className="welcome-wordmark" />
+        <div className="welcome-sub">GITHUB DESKTOP</div>
+
+        <div className="welcome-actions">
+          <button className="btn btn-primary" onClick={openRepo}>
+            Open existing repository
+          </button>
+          <button
+            className="btn btn-ghost"
+            onClick={() => setCloneDialogOpen(true)}
+          >
+            Clone from URL
+          </button>
         </div>
-      )}
+
+        {info && (
+          <div className="welcome-meta">
+            {info.name} v{info.version} · IPC connected
+          </div>
+        )}
+      </div>
     </div>
   );
 }

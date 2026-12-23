@@ -579,7 +579,8 @@ export default function RepoView({ repo }: { repo: Repo }) {
 
       </div>
 
-      {/* Full-width tab row under the header, above the pane content. */}
+      {/* Tab row under the header, framed like the header box: side
+          borders + a divider between the two halves. */}
       <div className="tabs">
         <button
           className={`tab ${activeTab === "changes" ? "active" : ""}`}
@@ -587,6 +588,7 @@ export default function RepoView({ repo }: { repo: Repo }) {
         >
           Changes
         </button>
+        <span className="tab-divider" />
         <button
           className={`tab ${activeTab === "history" ? "active" : ""}`}
           onClick={() => setTab("history")}
