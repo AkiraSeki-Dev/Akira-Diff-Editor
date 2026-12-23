@@ -155,6 +155,10 @@
 }
 .repo-item {
   cursor: grab;
+  user-select: none;
+}
+.repo-item:active {
+  cursor: grabbing;
 }
 /* Drop targets while dragging a repo. */
 .repo-group.dropping {

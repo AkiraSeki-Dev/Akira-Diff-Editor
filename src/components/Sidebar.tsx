@@ -205,7 +205,23 @@ export default function Sidebar() {
   };
 
   return (
-    <aside className="sidebar">
+    <aside
+      className="sidebar"
+      // Fallback so the stop sign never shows anywhere in the sidebar:
+      // group handlers claim specific targets first (stopPropagation).
+      onDragOver={(e) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        if (dropTarget !== "") setDropTarget("");
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDropTarget(null);
+        const id = e.dataTransfer.getData("text/plain");
+        const repo = repos.find((r) => r.id === id);
+        if (repo) updateRepo(repo.id, { category: undefined });
+      }}
+    >
       <div className="sidebar-brand">
         <img src={wordmark} alt="AKIRA" className="brand-wordmark" />
         <span className="brand-tag">GITHUB DESKTOP</span>
@@ -224,18 +240,6 @@ export default function Sidebar() {
               y: Math.min(e.clientY, window.innerHeight - 60),
             });
           }}
-          onDragOver={(e) => {
-            e.preventDefault();
-            if (dropTarget !== "") setDropTarget("");
-          }}
-          onDragLeave={() => setDropTarget(null)}
-          onDrop={(e) => {
-            e.preventDefault();
-            setDropTarget(null);
-            const id = e.dataTransfer.getData("text/plain");
-            const repo = repos.find((r) => r.id === id);
-            if (repo) updateRepo(repo.id, { category: undefined });
-          }}
         >
           {repos.length === 0 ? (
             <div className="repo-empty">
@@ -249,14 +253,15 @@ export default function Sidebar() {
                   className={`repo-group${
                     dropTarget === g.name ? " dropping" : ""
                   }`}
+                  onDragEnter={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                  }}
                   onDragOver={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
+                    e.dataTransfer.dropEffect = "move";
                     if (dropTarget !== g.name) setDropTarget(g.name);
-                  }}
-                  onDragLeave={(e) => {
-                    e.stopPropagation();
-                    setDropTarget(null);
                   }}
                   onDrop={(e) => {
                     e.preventDefault();
