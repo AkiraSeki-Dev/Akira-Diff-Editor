@@ -132,6 +132,7 @@ export default function Sidebar() {
     id: string;
     label: string;
     w: number;
+    sbw: number;
     x: number;
     y: number;
   } | null>(null);
@@ -152,6 +153,8 @@ export default function Sidebar() {
     const startX = e.clientX;
     const startY = e.clientY;
     const rowWidth = (e.currentTarget as HTMLElement).clientWidth;
+    const sbWidth =
+      (e.currentTarget as HTMLElement).closest(".sidebar")?.clientWidth ?? 240;
     let started = false;
     let lastTarget: string | null = null;
     const onMove = (ev: PointerEvent) => {
@@ -172,6 +175,7 @@ export default function Sidebar() {
         id: repo.id,
         label: displayAlias(repo),
         w: rowWidth,
+        sbw: sbWidth,
         x: ev.clientX,
         y: ev.clientY,
       });
@@ -535,8 +539,12 @@ export default function Sidebar() {
         <div
           className="repo-drag-ghost"
           style={{
-            left: Math.min(drag.x + 14, window.innerWidth - drag.w - 8),
-            top: drag.y + 8,
+            // Centred on the cursor, clamped to the sidebar's width.
+            left: Math.min(
+              Math.max(drag.x - drag.w / 2, 4),
+              drag.sbw - drag.w - 4
+            ),
+            top: drag.y - 12,
             width: drag.w,
           }}
         >
