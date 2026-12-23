@@ -185,6 +185,27 @@ fn svn_update_sync(
     Ok(results)
 }
 
+/// Discard local changes to one file: `svn revert` for versioned
+/// items, a plain file delete for unversioned (?) ones.
+#[tauri::command]
+pub(crate) async fn svn_revert(repo: String, path: String) -> Result<(), String> {
+    crate::git::block(move || svn_revert_sync(repo, path)).await
+}
+
+fn svn_revert_sync(repo: String, path: String) -> Result<(), String> {
+    let unversioned = run_svn(&repo, &[arg("status"), arg("--"), arg(&path)])
+        .ok()
+        .and_then(|out| out.lines().next().map(|l| l.starts_with('?')))
+        .unwrap_or(false);
+    if unversioned {
+        let full = resolve_in_repo(&repo, &path)?;
+        std::fs::remove_file(&full).map_err(|e| format!("failed to delete file: {e}"))
+    } else {
+        run_svn(&repo, &[arg("revert"), arg("--"), arg(&path)])?;
+        Ok(())
+    }
+}
+
 /// Recent revisions (newest first), shaped like git commits: the
 /// revision number is the "hash".
 #[tauri::command]

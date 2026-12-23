@@ -25,6 +25,9 @@ export const svn = {
   /** Update the given top-level folders; "" = whole working copy. */
   update: (repo: string, targets: string[]) =>
     invoke<SvnUpdateResult[]>("svn_update", { repo, targets }),
+  /** Discard local changes (revert, or delete for unversioned). */
+  revert: (repo: string, path: string) =>
+    invoke<void>("svn_revert", { repo, path }),
   log: (repo: string, limit = 50) =>
     invoke<Commit[]>("svn_log", { repo, limit }),
   revisionFiles: (repo: string, rev: string) =>

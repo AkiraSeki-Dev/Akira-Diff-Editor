@@ -3,6 +3,7 @@ import type { Repo as RepoT } from "../store/useAppStore";
 import { useAppStore } from "../store/useAppStore";
 import { git } from "../lib/git";
 import type { ChangedFile } from "../lib/git";
+import { svn } from "../lib/svn";
 
 interface Props {
   repo: RepoT;
@@ -131,11 +132,19 @@ export default function ChangesView({ repo, onRefresh }: Props) {
   const unstage = (p: string) =>
     act("Unstaging", () => git.unstage(repo.path, p));
   const discard = (f: ChangedFile) => {
-    const label =
-      f.indexStatus === "?" ? "delete the new file" : "discard changes";
-    if (!window.confirm(`Discard all changes to ${f.path}? This ${label} — cannot be undone.`))
+    const unversioned = isSvn
+      ? f.worktreeStatus === "?"
+      : f.indexStatus === "?";
+    const label = unversioned ? "delete the new file" : "discard changes";
+    if (
+      !window.confirm(
+        `Discard all changes to ${f.path}? This ${label} — cannot be undone.`
+      )
+    )
       return;
-    act("Discarding", () => git.discard(repo.path, f.path));
+    act("Discarding", () =>
+      isSvn ? svn.revert(repo.path, f.path) : git.discard(repo.path, f.path)
+    );
   };
 
   // Row click: plain / Ctrl / Shift, like Windows Explorer.
@@ -202,7 +211,11 @@ export default function ChangesView({ repo, onRefresh }: Props) {
     )
       return;
     act("Discarding", () =>
-      Promise.all(fs.map((f) => git.discard(repo.path, f.path)))
+      Promise.all(
+        fs.map((f) =>
+          isSvn ? svn.revert(repo.path, f.path) : git.discard(repo.path, f.path)
+        )
+      )
     );
   };
 
@@ -340,7 +353,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
                 onDoubleClick={() => openFile(f)}
                 onStage={isSvn || isConflict(f) ? undefined : () => stage(f.path)}
                 onDiscard={isSvn || isConflict(f) ? undefined : () => discard(f)}
-                onContextMenu={(e) => openCtxMenu(e, f, !isSvn, isConflict(f))}
+                onContextMenu={(e) => openCtxMenu(e, f, true, isConflict(f))}
               />
             ))
           )}
@@ -461,7 +474,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
           ) : ctxMenu.hasDiscard && selTargets.length > 1 ? (
             <>
               <div className="ctx-menu-sep" />
-              {selTargets.every((p) => !stagedSet.has(p)) && (
+              {!isSvn && selTargets.every((p) => !stagedSet.has(p)) && (
                 <button
                   className="ctx-menu-item"
                   onClick={() => {
@@ -473,7 +486,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
                   Stage selected ({selTargets.length})
                 </button>
               )}
-              {selTargets.every((p) => stagedSet.has(p)) && (
+              {!isSvn && selTargets.every((p) => stagedSet.has(p)) && (
                 <button
                   className="ctx-menu-item"
                   onClick={() => {
@@ -508,7 +521,8 @@ export default function ChangesView({ repo, onRefresh }: Props) {
                   discard(f);
                 }}
               >
-                {ctxMenu.file.indexStatus === "?"
+                {ctxMenu.file.indexStatus === "?" ||
+                (isSvn && ctxMenu.file.worktreeStatus === "?")
                   ? "Delete file"
                   : "Discard changes"}
               </button>
