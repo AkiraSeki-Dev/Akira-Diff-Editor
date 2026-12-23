@@ -50,8 +50,6 @@ export default function HistoryView({ repo, onRefresh }: Props) {
     unpushed: boolean;
   } | null>(null);
   const [dialog, setDialog] = useState<DialogSpec | null>(null);
-  // Filter box at the top of the commit list.
-  const [filter, setFilter] = useState("");
 
   useEffect(() => {
     setCommits(null);
@@ -280,67 +278,28 @@ export default function HistoryView({ repo, onRefresh }: Props) {
   // Narrowed reorder spec (the union type can't see canUp/canDown).
   const reorderSpec = dialog && dialog.kind === "reorder" ? dialog : null;
 
-  // Case-insensitive match on message, author, or hash.
-  const q = filter.trim().toLowerCase();
-  const commitsShown = commits.filter(
-    (c) =>
-      q === "" ||
-      c.message.toLowerCase().includes(q) ||
-      c.author.toLowerCase().includes(q) ||
-      c.shortHash.toLowerCase().includes(q)
-  );
-
   return (
     <div className="history">
-      <div className="history-left">
-        <div className="changes-filter-bar">
-          <div className="filter-input-row">
-            <span className="filter-icon" title="Filter commits">
-              ≡ <span className="filter-caret">▾</span>
-            </span>
-            <input
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-              placeholder="Filter"
-              spellCheck={false}
-            />
-          </div>
-          <div className="filter-count">
-            <span className="filter-count-check">✓</span>
-            {commits.length} commit{commits.length === 1 ? "" : "s"}
-          </div>
-        </div>
-        <div className="history-list">
-          {commits.length === 0 ? (
-            <div className="changes-empty">No commits yet.</div>
-          ) : commitsShown.length === 0 ? (
-            <div className="changes-empty">
-              No commits match “{filter.trim()}”.
-            </div>
-          ) : (
-            commitsShown.map((c) => (
-              <button
-                key={c.hash}
-                className={`history-item ${
-                  historyCommit?.hash === c.hash ? "selected" : ""
-                }`}
-                onClick={() => setHistoryCommit(c)}
-                onContextMenu={(e) =>
-                  openCommitCtx(
-                    e,
-                    c,
-                    commits.findIndex((x) => x.hash === c.hash)
-                  )
-                }
-              >
-                <span className="history-msg">{c.message}</span>
-                <span className="history-meta">
-                  {c.author} · {c.date.slice(0, 10)} · {c.shortHash}
-                </span>
-              </button>
-            ))
-          )}
-        </div>
+      <div className="history-list">
+        {commits.length === 0 ? (
+          <div className="changes-empty">No commits yet.</div>
+        ) : (
+          commits.map((c, i) => (
+            <button
+              key={c.hash}
+              className={`history-item ${
+                historyCommit?.hash === c.hash ? "selected" : ""
+              }`}
+              onClick={() => setHistoryCommit(c)}
+              onContextMenu={(e) => openCommitCtx(e, c, i)}
+            >
+              <span className="history-msg">{c.message}</span>
+              <span className="history-meta">
+                {c.author} · {c.date.slice(0, 10)} · {c.shortHash}
+              </span>
+            </button>
+          ))
+        )}
       </div>
 
       {historyCommit && (
