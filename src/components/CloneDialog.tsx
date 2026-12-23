@@ -279,7 +279,7 @@ export default function CloneDialog() {
                         onClick={() => setSelected(r.full)}
                       >
                         <span className="gh-row-icon">
-                          {r.isPrivate ? "🔒" : "📖"}
+                          {r.isPrivate ? "🔒\uFE0E" : "🔓\uFE0E"}
                         </span>
                         {r.name}
                       </button>
