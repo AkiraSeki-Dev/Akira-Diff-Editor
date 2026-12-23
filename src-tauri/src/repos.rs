@@ -11,6 +11,9 @@ pub struct RepoEntry {
     pub path: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clone_url: Option<String>,
+    /// "git" | "svn" — older lists predate SVN support and omit it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alias_prefix: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

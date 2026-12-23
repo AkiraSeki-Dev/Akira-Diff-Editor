@@ -107,7 +107,9 @@ interface AppState {
   removeRepo: (id: string) => void;
   updateRepo: (
     id: string,
-    patch: Partial<Pick<Repo, "name" | "aliasPrefix" | "aliasSuffix">>
+    patch: Partial<
+      Pick<Repo, "name" | "kind" | "aliasPrefix" | "aliasSuffix">
+    >
   ) => void;
   openAliasDialog: (id: string) => void;
   closeAliasDialog: () => void;

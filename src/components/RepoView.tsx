@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Repo } from "../store/useAppStore";
 import { useAppStore } from "../store/useAppStore";
-import { git, type UpstreamDiff } from "../lib/git";
+import { git, type UpstreamDiff, type RepoStatus } from "../lib/git";
 import { svn } from "../lib/svn";
 import ChangesView from "./ChangesView";
 import HistoryView from "./HistoryView";
@@ -27,6 +27,7 @@ export default function RepoView({ repo }: { repo: Repo }) {
   const activeTab = useAppStore((s) => s.activeTab);
   const setTab = useAppStore((s) => s.setTab);
   const showToast = useAppStore((s) => s.showToast);
+  const updateRepo = useAppStore((s) => s.updateRepo);
   const setBusy = useAppStore((s) => s.setBusy);
   const busy = useAppStore((s) => s.busy);
 
@@ -40,9 +41,26 @@ export default function RepoView({ repo }: { repo: Repo }) {
 
   const refresh = useCallback(async () => {
     try {
-      const st = isSvn
-        ? await svn.status(repo.path)
-        : await git.status(repo.path);
+      let st: RepoStatus;
+      try {
+        st = isSvn ? await svn.status(repo.path) : await git.status(repo.path);
+      } catch (e) {
+        // A saved repo may predate the SVN flag — if git says "not a git
+        // repository" but SVN reads it fine, re-tag it and move on.
+        const msg = String(e);
+        if (!isSvn && msg.includes("not a git repository")) {
+          try {
+            const svnSt = await svn.status(repo.path);
+            updateRepo(repo.id, { kind: "svn" });
+            showToast("This folder is an SVN working copy — saved as SVN");
+            st = svnSt;
+          } catch {
+            throw e;
+          }
+        } else {
+          throw e;
+        }
+      }
       setStatus(st);
       setStatusError(null);
       // If the remote is ahead, work out what a pull would bring in.
@@ -59,7 +77,15 @@ export default function RepoView({ repo }: { repo: Repo }) {
     } catch (e) {
       setStatusError(String(e));
     }
-  }, [repo.path, isSvn, setStatus, setStatusError]);
+  }, [
+    repo.path,
+    repo.id,
+    isSvn,
+    setStatus,
+    setStatusError,
+    updateRepo,
+    showToast,
+  ]);
 
   // Re-fetch on repo change AND on re-selecting the same repo (the nonce
   // bumps on every sidebar click, and selectRepo nulls the status).
