@@ -411,6 +411,62 @@
   line-height: 1.6;
   color: var(--color-text-secondary);
 }
+/* ---------- Header sync button (fetch/pull/push) ---------- */
+
+.header-sync {
+  position: relative;
+  display: flex;
+}
+/* Ahead/behind count pills, e.g. "1 ↑" / "2 ↓". */
+.sync-pill {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: var(--color-border);
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+.sync-popover {
+  min-width: 260px;
+}
+.sync-menu-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 8px;
+  border: none;
+  background: transparent;
+  border-radius: 6px;
+  cursor: pointer;
+  text-align: left;
+  font-family: var(--font-sans);
+}
+.sync-menu-item:hover {
+  background: var(--color-border);
+}
+.sync-menu-icon {
+  font-size: 14px;
+  color: var(--color-text-secondary);
+  line-height: 1.5;
+}
+.sync-menu-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.sync-menu-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-text-primary);
+}
+.sync-menu-desc {
+  font-size: 11px;
+  color: var(--color-text-secondary);
+  margin-top: 1px;
+}
+
 /* In-progress merge: replaces the commit panel. */
 .merge-panel {
   border-top: 1px solid var(--color-border);

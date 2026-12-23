@@ -42,13 +42,29 @@ export default function RepoView({ repo }: { repo: Repo }) {
   const [svnMenuOpen, setSvnMenuOpen] = useState(false);
   const [svnFolders, setSvnFolders] = useState<string[] | null>(null);
   const [svnChecked, setSvnChecked] = useState<Set<string>>(new Set());
+  // Fetch/Pull/Push dropdown (only shown when ahead or behind).
+  const [syncMenuOpen, setSyncMenuOpen] = useState(false);
 
   // Folder list is per-repo — reset on switch.
   useEffect(() => {
     setSvnMenuOpen(false);
     setSvnFolders(null);
     setSvnChecked(new Set());
+    setSyncMenuOpen(false);
   }, [repo.id]);
+
+  // Close the sync dropdown on any outside click / Escape.
+  useEffect(() => {
+    if (!syncMenuOpen) return;
+    const close = () => setSyncMenuOpen(false);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+    window.addEventListener("click", close);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [syncMenuOpen]);
 
   const isSvn = repo.kind === "svn";
 
@@ -214,6 +230,39 @@ export default function RepoView({ repo }: { repo: Repo }) {
     }
   };
 
+  // Ahead AND behind — pull first; if it lands clean, push right after.
+  // A conflicted pull stops the sequence so the merge can be resolved.
+  const doPullAndPush = async () => {
+    setBusy("Pulling…");
+    try {
+      await git.pull(repo.path).catch(() => null);
+      const ms = await git.mergeStatus(repo.path);
+      setMerge(ms);
+      setLastSynced(Date.now());
+      if (ms.inMerge) {
+        setTab("changes");
+        showToast(
+          ms.conflicts.length > 0
+            ? `Pull finished with ${ms.conflicts.length} conflict${
+                ms.conflicts.length === 1 ? "" : "s"
+              } — resolve them in Changes`
+            : "Merging — finish or abort it in Changes"
+        );
+        await refresh();
+        return;
+      }
+      setUpstreamDiff(null);
+      setBusy("Pushing…");
+      await git.push(repo.path);
+      showToast("Pulled & pushed");
+      await refresh();
+    } catch (e) {
+      showToast(`Pull & push failed: ${String(e)}`);
+    } finally {
+      setBusy(null);
+    }
+  };
+
   // SVN update: only the checked top-level folders, so you can pull
   // assets/prefabs without touching scripts etc.
   const openSvnMenu = async () => {
@@ -269,6 +318,142 @@ export default function RepoView({ repo }: { repo: Repo }) {
       setBusy(null);
     }
   };
+
+  // The smart sync button, GitHub Desktop style: its label follows the
+  // branch state — Fetch (even) / Pull Commits (behind) / Push origin
+  // (ahead) / Pull and Push (both). The caret opens a dropdown with the
+  // individual actions.
+  const ahead = status?.ahead ?? 0;
+  const behind = status?.behind ?? 0;
+  const merging = merge?.inMerge ?? false;
+  const syncLabel =
+    ahead > 0 && behind > 0
+      ? "Pull and Push"
+      : ahead > 0
+        ? "Push origin"
+        : behind > 0
+          ? "Pull Commits"
+          : "Fetch origin";
+  const syncIcon =
+    ahead > 0 && behind > 0
+      ? "↕"
+      : ahead > 0
+        ? "↑"
+        : behind > 0
+          ? "↓"
+          : "⟳";
+  const syncAction =
+    ahead > 0 && behind > 0
+      ? doPullAndPush
+      : ahead > 0
+        ? doPush
+        : behind > 0
+          ? doPull
+          : doFetch;
+  const syncTitle = merging
+    ? "A merge is in progress — resolve the conflicts in Changes"
+    : ahead > 0 && behind > 0
+      ? "Pull the fetched commits, then push yours"
+      : ahead > 0
+        ? "Publish local commits to origin"
+        : behind > 0
+          ? upstreamDiff
+            ? `Pull from origin (${upstreamDiff.files} file${
+                upstreamDiff.files === 1 ? "" : "s"
+              } changed)`
+            : "Merge the fetched commits into this branch"
+          : lastSynced === null
+            ? "Fetch from origin"
+            : `Fetch from origin (last fetched ${timeAgo(lastSynced)})`;
+  const syncButton = (
+    <div className="header-sync">
+      <button
+        className="header-btn"
+        onClick={syncAction}
+        disabled={busy !== null || merging}
+        title={syncTitle}
+      >
+        <span className="hb-icon">{syncIcon}</span>
+        <span className="hb-text">
+          <span className="hb-strong">{syncLabel}</span>
+          <span className="hb-weak">
+            {lastSynced === null
+              ? "Not fetched yet"
+              : `Last fetched ${timeAgo(lastSynced)}`}
+          </span>
+        </span>
+        {ahead > 0 && <span className="sync-pill">{ahead} ↑</span>}
+        {behind > 0 && <span className="sync-pill">{behind} ↓</span>}
+        {(ahead > 0 || behind > 0) && (
+          <span
+            className="hb-caret"
+            title="More sync options"
+            onClick={(e) => {
+              e.stopPropagation();
+              setSyncMenuOpen((v) => !v);
+            }}
+          >
+            ▾
+          </span>
+        )}
+      </button>
+      {syncMenuOpen && (ahead > 0 || behind > 0) && (
+        <div className="branch-popover sync-popover">
+          <button
+            className="sync-menu-item"
+            onClick={() => {
+              setSyncMenuOpen(false);
+              doFetch();
+            }}
+          >
+            <span className="sync-menu-icon">⟳</span>
+            <span className="sync-menu-text">
+              <span className="sync-menu-title">Fetch origin</span>
+              <span className="sync-menu-desc">
+                Fetch the latest changes from origin
+              </span>
+            </span>
+          </button>
+          {behind > 0 && (
+            <button
+              className="sync-menu-item"
+              onClick={() => {
+                setSyncMenuOpen(false);
+                doPull();
+              }}
+            >
+              <span className="sync-menu-icon">↓</span>
+              <span className="sync-menu-text">
+                <span className="sync-menu-title">Pull Commits</span>
+                <span className="sync-menu-desc">
+                  Merge {behind} fetched commit{behind === 1 ? "" : "s"} into
+                  this branch
+                </span>
+              </span>
+            </button>
+          )}
+          {ahead > 0 && (
+            <button
+              className="sync-menu-item"
+              onClick={() => {
+                setSyncMenuOpen(false);
+                doPush();
+              }}
+            >
+              <span className="sync-menu-icon">↑</span>
+              <span className="sync-menu-text">
+                <span className="sync-menu-title">Push origin</span>
+                <span className="sync-menu-desc">
+                  Publish {ahead} local commit{ahead === 1 ? "" : "s"} to
+                  origin
+                </span>
+              </span>
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
 
   return (
     <div className="repo-view">
@@ -388,68 +573,7 @@ export default function RepoView({ repo }: { repo: Repo }) {
             )}
           </div>
           <span className="header-divider" />
-          <button
-            className="header-btn"
-            onClick={doFetch}
-            disabled={busy !== null}
-            title={
-              lastSynced === null
-                ? "Fetch from origin"
-                : `Fetch from origin (last fetched ${timeAgo(lastSynced)})`
-            }
-          >
-            <span className="hb-icon">⟳</span>
-            <span className="hb-text">
-              <span className="hb-strong">Fetch origin</span>
-              <span className="hb-weak">
-                {lastSynced === null
-                  ? "Not fetched yet"
-                  : `Last fetched ${timeAgo(lastSynced)}`}
-              </span>
-            </span>
-          </button>
-          <button
-            className="header-btn"
-            onClick={doPull}
-            disabled={
-              busy !== null ||
-              (status?.behind ?? 0) === 0 ||
-              (merge?.inMerge ?? false)
-            }
-            title={
-              upstreamDiff
-                ? `Pull from origin (${upstreamDiff.files} file${
-                    upstreamDiff.files === 1 ? "" : "s"
-                  } changed)`
-                : "Pull from origin"
-            }
-          >
-            <span className="hb-icon">↓</span>
-            <span className="hb-text">
-              <span className="hb-strong">Pull origin</span>
-              <span className="hb-weak">
-                {status && status.behind > 0
-                  ? `${status.behind} behind`
-                  : "Up to date"}
-              </span>
-            </span>
-          </button>
-          <button
-            className="header-btn"
-            onClick={doPush}
-            disabled={busy !== null || (status?.ahead ?? 0) === 0}
-            title="Push local commits to origin"
-          >
-            <span className="hb-icon">↑</span>
-            <span className="hb-text">
-              <span className="hb-strong">Push origin</span>
-              <span className="hb-weak">
-                {status && status.ahead > 0
-                  ? `${status.ahead} ahead`
-                  : "Up to date"}
-              </span>
-            </span>
-          </button>
+          {syncButton}
         </div>
         )}
 
