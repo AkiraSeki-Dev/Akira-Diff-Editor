@@ -599,7 +599,7 @@ export default function RepoView({ repo }: { repo: Repo }) {
           {activeTab === "changes" ? (
             <ChangesView repo={repo} onRefresh={refresh} />
           ) : (
-            <HistoryView repo={repo} />
+            <HistoryView repo={repo} onRefresh={refresh} />
           )}
         </div>
         <div className="repo-right">

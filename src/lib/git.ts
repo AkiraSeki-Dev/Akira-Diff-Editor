@@ -83,6 +83,25 @@ export const git = {
   abortMerge: (repo: string) => invoke<string>("repo_abort_merge", { repo }),
   upstreamDiff: (repo: string) =>
     invoke<UpstreamDiff>("repo_upstream_diff", { repo }),
+  amend: (repo: string, message: string) =>
+    invoke<string>("repo_amend", { repo, message }),
+  undoCommit: (repo: string) => invoke<string>("repo_undo_commit", { repo }),
+  resetTo: (repo: string, sha: string, mode: "soft" | "mixed" | "hard") =>
+    invoke<string>("repo_reset_to", { repo, sha, mode }),
+  checkoutCommit: (repo: string, sha: string) =>
+    invoke<string>("repo_checkout_commit", { repo, sha }),
+  revertCommit: (repo: string, sha: string) =>
+    invoke<string>("repo_revert_commit", { repo, sha }),
+  branchFrom: (repo: string, name: string, sha: string) =>
+    invoke<string>("repo_branch_from", { repo, name, sha }),
+  tagCommit: (repo: string, name: string, sha: string) =>
+    invoke<string>("repo_tag_commit", { repo, name, sha }),
+  commitTags: (repo: string, sha: string) =>
+    invoke<string[]>("repo_commit_tags", { repo, sha }),
+  cherryPick: (repo: string, sha: string) =>
+    invoke<string>("repo_cherry_pick", { repo, sha }),
+  reorder: (repo: string, sha: string, dir: "up" | "down") =>
+    invoke<string>("repo_reorder", { repo, sha, dir }),
   log: (repo: string, limit = 50) => invoke<Commit[]>("repo_log", { repo, limit }),
   commitFiles: (repo: string, hash: string) =>
     invoke<CommitFile[]>("repo_commit_files", { repo, hash }),

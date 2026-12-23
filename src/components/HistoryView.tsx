@@ -4,18 +4,31 @@ import { useAppStore } from "../store/useAppStore";
 import { git } from "../lib/git";
 import { svn } from "../lib/svn";
 import type { Commit } from "../lib/git";
+import PromptDialog from "./PromptDialog";
 
 interface Props {
   repo: Repo;
+  onRefresh: () => void;
 }
+
+type DialogSpec =
+  | { kind: "amend"; commit: Commit }
+  | { kind: "branch"; commit: Commit }
+  | { kind: "tag"; commit: Commit }
+  | { kind: "reset"; commit: Commit }
+  | { kind: "reorder"; commit: Commit; canUp: boolean; canDown: boolean };
 
 /**
  * Left region of the History tab: the commit list, and — once a commit is
  * picked — its changed files in a side column (first file auto-selected),
- * GitHub Desktop style.
+ * GitHub Desktop style. Commits get a right-click menu with the usual
+ * git actions (amend, undo, reset, checkout, revert, branch, tag,
+ * cherry-pick, reorder, copy SHA/tag, view on GitHub).
  */
-export default function HistoryView({ repo }: Props) {
+export default function HistoryView({ repo, onRefresh }: Props) {
   const showToast = useAppStore((s) => s.showToast);
+  const setBusy = useAppStore((s) => s.setBusy);
+  const status = useAppStore((s) => s.status);
   const historyCommit = useAppStore((s) => s.historyCommit);
   const setHistoryCommit = useAppStore((s) => s.setHistoryCommit);
   const historyFiles = useAppStore((s) => s.historyFiles);
@@ -29,6 +42,14 @@ export default function HistoryView({ repo }: Props) {
     y: number;
     path: string;
   } | null>(null);
+  // Right-click menu on a commit row.
+  const [ctx, setCtx] = useState<{
+    x: number;
+    y: number;
+    commit: Commit;
+    unpushed: boolean;
+  } | null>(null);
+  const [dialog, setDialog] = useState<DialogSpec | null>(null);
 
   useEffect(() => {
     setCommits(null);
@@ -40,10 +61,13 @@ export default function HistoryView({ repo }: Props) {
       .catch((e) => showToast(`Could not load history: ${String(e)}`));
   }, [repo.path, isSvn, showToast]);
 
-  // Close the file context menu on any click / Escape / blur.
+  // Close the context menus on any click / Escape / blur.
   useEffect(() => {
-    if (!ctxFile) return;
-    const close = () => setCtxFile(null);
+    if (!ctxFile && !ctx) return;
+    const close = () => {
+      setCtxFile(null);
+      setCtx(null);
+    };
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
     window.addEventListener("click", close);
     window.addEventListener("keydown", onKey);
@@ -53,7 +77,7 @@ export default function HistoryView({ repo }: Props) {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("blur", close);
     };
-  }, [ctxFile]);
+  }, [ctxFile, ctx]);
 
   // Open actions target the file in the working copy (current on-disk
   // version). Files deleted since that commit simply can't be opened.
@@ -68,11 +92,151 @@ export default function HistoryView({ repo }: Props) {
   const openCtx = (e: React.MouseEvent, path: string) => {
     e.preventDefault();
     e.stopPropagation();
+    setCtx(null);
     setCtxFile({
       x: Math.min(e.clientX, window.innerWidth - 190),
       y: Math.min(e.clientY, window.innerHeight - 46),
       path,
     });
+  };
+
+  // ---------- commit right-click actions (git only) ----------
+
+  // The first `ahead` commits in the list (newest first) are local-only —
+  // those get Amend / Undo on top of the shared menu.
+  const ahead = status?.ahead ?? 0;
+  const isHead = (c: Commit) => commits?.[0]?.hash === c.hash;
+
+  const reloadCommits = () =>
+    (isSvn ? svn.log(repo.path, 200) : git.log(repo.path, 200))
+      .then(setCommits)
+      .catch(() => {});
+
+  const act = async (label: string, fn: () => Promise<unknown>) => {
+    setBusy(label);
+    try {
+      await fn();
+      await Promise.all([reloadCommits(), onRefresh()]);
+    } catch (e) {
+      showToast(`${label} failed: ${String(e)}`);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const openCommitCtx = (e: React.MouseEvent, c: Commit, idx: number) => {
+    if (isSvn) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setCtxFile(null);
+    setCtx({
+      x: Math.min(e.clientX, window.innerWidth - 240),
+      y: Math.min(e.clientY, window.innerHeight - 430),
+      commit: c,
+      unpushed: idx < ahead,
+    });
+  };
+
+  const doAmend = (c: Commit) => {
+    if (!isHead(c)) return showToast("Only the latest commit can be amended");
+    setDialog({ kind: "amend", commit: c });
+  };
+  const doUndo = (c: Commit) => {
+    if (!isHead(c)) return showToast("Only the latest commit can be undone");
+    act("Undoing commit", () => git.undoCommit(repo.path));
+  };
+  const doReset = (c: Commit) => setDialog({ kind: "reset", commit: c });
+  const doCheckout = (c: Commit) =>
+    act("Checking out", async () => {
+      await git.checkoutCommit(repo.path, c.hash);
+      showToast(`Detached HEAD at ${c.shortHash}`);
+    });
+  const doReorder = (c: Commit, idx: number) => {
+    if (idx >= ahead)
+      return showToast(
+        "Reordering is only available for commits that haven't been pushed"
+      );
+    setDialog({
+      kind: "reorder",
+      commit: c,
+      canUp: idx > 0, // HEAD can't move up
+      canDown: idx < ahead - 1, // the oldest unpushed can't move down
+    });
+  };
+  const doRevert = (c: Commit) =>
+    act("Reverting", () => git.revertCommit(repo.path, c.hash));
+  const doBranch = (c: Commit) => setDialog({ kind: "branch", commit: c });
+  const doTag = (c: Commit) => setDialog({ kind: "tag", commit: c });
+  const doCherryPick = (c: Commit) =>
+    act("Cherry-picking", () => git.cherryPick(repo.path, c.hash));
+  const copySha = (c: Commit) =>
+    navigator.clipboard
+      .writeText(c.hash)
+      .then(() => showToast("SHA copied"))
+      .catch(() => showToast("Could not copy to clipboard"));
+  const copyTag = (c: Commit) =>
+    git.commitTags(repo.path, c.hash).then((tags) => {
+      if (tags.length === 0) {
+        showToast("No tags point at this commit");
+        return;
+      }
+      navigator.clipboard
+        .writeText(tags[0])
+        .then(() =>
+          showToast(
+            `Copied tag ${tags[0]}${
+              tags.length > 1 ? ` (+${tags.length - 1} more)` : ""
+            }`
+          )
+        )
+        .catch(() => showToast("Could not copy to clipboard"));
+    });
+  const viewOnGithub = (c: Commit) => {
+    const m = (repo.cloneUrl ?? "")
+      .replace(/\/+$/, "")
+      .match(/github\.com[:/]([^/]+)\/([^/]+?)(\.git)?$/i);
+    if (!m) {
+      showToast("No GitHub remote on this repo");
+      return;
+    }
+    git
+      .openUrl(`https://github.com/${m[1]}/${m[2]}/commit/${c.hash}`)
+      .catch((e) => showToast(`Could not open: ${String(e)}`));
+  };
+
+  const onDialogResolve = (value: string) => {
+    const spec = dialog;
+    setDialog(null);
+    if (!spec) return;
+    switch (spec.kind) {
+      case "amend":
+        act("Amending", () => git.amend(repo.path, value));
+        break;
+      case "branch":
+        act("Creating branch", () =>
+          git.branchFrom(repo.path, value, spec.commit.hash)
+        );
+        break;
+      case "tag":
+        act("Creating tag", () =>
+          git.tagCommit(repo.path, value, spec.commit.hash)
+        );
+        break;
+      case "reset":
+        act("Resetting", () =>
+          git.resetTo(
+            repo.path,
+            spec.commit.hash,
+            value as "soft" | "mixed" | "hard"
+          )
+        );
+        break;
+      case "reorder":
+        act("Reordering", () =>
+          git.reorder(repo.path, spec.commit.hash, value as "up" | "down")
+        );
+        break;
+    }
   };
 
   // When a commit/revision is selected, load its files and auto-select
@@ -111,19 +275,23 @@ export default function HistoryView({ repo }: Props) {
     return <div className="changes-empty">Loading history…</div>;
   }
 
+  // Narrowed reorder spec (the union type can't see canUp/canDown).
+  const reorderSpec = dialog && dialog.kind === "reorder" ? dialog : null;
+
   return (
     <div className="history">
       <div className="history-list">
         {commits.length === 0 ? (
           <div className="changes-empty">No commits yet.</div>
         ) : (
-          commits.map((c) => (
+          commits.map((c, i) => (
             <button
               key={c.hash}
               className={`history-item ${
                 historyCommit?.hash === c.hash ? "selected" : ""
               }`}
               onClick={() => setHistoryCommit(c)}
+              onContextMenu={(e) => openCommitCtx(e, c, i)}
             >
               <span className="history-msg">{c.message}</span>
               <span className="history-meta">
@@ -198,6 +366,231 @@ export default function HistoryView({ repo }: Props) {
             Open in File Explorer
           </button>
         </div>
+      )}
+
+      {ctx && (
+        <div
+          className="ctx-menu"
+          style={{ top: ctx.y, left: ctx.x }}
+        >
+          {ctx.unpushed && (
+            <>
+              <button
+                className="ctx-menu-item"
+                onClick={() => {
+                  const c = ctx.commit;
+                  setCtx(null);
+                  doAmend(c);
+                }}
+              >
+                Amend commit...
+              </button>
+              <button
+                className="ctx-menu-item"
+                onClick={() => {
+                  const c = ctx.commit;
+                  setCtx(null);
+                  doUndo(c);
+                }}
+              >
+                Undo commit...
+              </button>
+              <div className="ctx-menu-sep" />
+            </>
+          )}
+          <button
+            className="ctx-menu-item"
+            onClick={() => {
+              const c = ctx.commit;
+              setCtx(null);
+              doReset(c);
+            }}
+          >
+            Reset to commit...
+          </button>
+          <button
+            className="ctx-menu-item"
+            onClick={() => {
+              const c = ctx.commit;
+              setCtx(null);
+              doCheckout(c);
+            }}
+          >
+            Checkout commit
+          </button>
+          <button
+            className="ctx-menu-item"
+            onClick={() => {
+              const idx = commits?.findIndex((x) => x.hash === ctx.commit.hash) ?? 0;
+              const c = ctx.commit;
+              setCtx(null);
+              doReorder(c, idx);
+            }}
+          >
+            Reorder commit
+          </button>
+          <button
+            className="ctx-menu-item"
+            onClick={() => {
+              const c = ctx.commit;
+              setCtx(null);
+              doRevert(c);
+            }}
+          >
+            Revert changes in commit
+          </button>
+          <div className="ctx-menu-sep" />
+          <button
+            className="ctx-menu-item"
+            onClick={() => {
+              const c = ctx.commit;
+              setCtx(null);
+              doBranch(c);
+            }}
+          >
+            Create branch from commit
+          </button>
+          <button
+            className="ctx-menu-item"
+            onClick={() => {
+              const c = ctx.commit;
+              setCtx(null);
+              doTag(c);
+            }}
+          >
+            Create Tag...
+          </button>
+          <button
+            className="ctx-menu-item"
+            onClick={() => {
+              const c = ctx.commit;
+              setCtx(null);
+              doCherryPick(c);
+            }}
+          >
+            Cherry-pick commit...
+          </button>
+          <div className="ctx-menu-sep" />
+          <button
+            className="ctx-menu-item"
+            onClick={() => {
+              const c = ctx.commit;
+              setCtx(null);
+              copySha(c);
+            }}
+          >
+            Copy SHA
+          </button>
+          <button
+            className="ctx-menu-item"
+            onClick={() => {
+              const c = ctx.commit;
+              setCtx(null);
+              copyTag(c);
+            }}
+          >
+            Copy tag
+          </button>
+          <button
+            className="ctx-menu-item"
+            onClick={() => {
+              const c = ctx.commit;
+              setCtx(null);
+              viewOnGithub(c);
+            }}
+          >
+            View on GitHub
+          </button>
+        </div>
+      )}
+
+      {dialog && (
+        <PromptDialog
+          {...(
+            {
+              amend: {
+                title: "Amend commit",
+                message: `Rewrite the message of “${dialog.commit.message}”`,
+                input: {
+                  initial: dialog.commit.message,
+                  submitLabel: "Amend",
+                  validate: (v: string) =>
+                    v.trim() ? null : "Message cannot be empty",
+                },
+              },
+              branch: {
+                title: "Create branch from commit",
+                message: `New branch at “${dialog.commit.message}”`,
+                input: {
+                  placeholder: "Branch name",
+                  submitLabel: "Create branch",
+                  validate: (v: string) =>
+                    v.trim() ? null : "Branch name cannot be empty",
+                },
+              },
+              tag: {
+                title: "Create tag",
+                message: `Tag pointing at ${dialog.commit.shortHash}`,
+                input: {
+                  placeholder: "Tag name (e.g. 1.2.0)",
+                  submitLabel: "Create tag",
+                  validate: (v: string) =>
+                    v.trim() ? null : "Tag name cannot be empty",
+                },
+              },
+              reset: {
+                title: `Reset to ${dialog.commit.shortHash}`,
+                message:
+                  "Move the current branch to this commit. Commits after it are no longer on the branch.",
+                choices: [
+                  {
+                    label: "Soft",
+                    value: "soft",
+                    hint: "Keep all changes staged",
+                  },
+                  {
+                    label: "Mixed",
+                    value: "mixed",
+                    hint: "Keep changes, unstaged",
+                  },
+                  {
+                    label: "Hard",
+                    value: "hard",
+                    hint: "Discard all changes after this commit",
+                    danger: true,
+                  },
+                ],
+              },
+              reorder: {
+                title: "Reorder commit",
+                message:
+                  "Rewrites the SHAs of this commit and the ones above it.",
+                choices: [
+                  ...(reorderSpec?.canUp
+                    ? [
+                        {
+                          label: "Move up",
+                          value: "up",
+                          hint: "One step toward the latest commit",
+                        },
+                      ]
+                    : []),
+                  ...(reorderSpec?.canDown
+                    ? [
+                        {
+                          label: "Move down",
+                          value: "down",
+                          hint: "One step toward the older commits",
+                        },
+                      ]
+                    : []),
+                ],
+              },
+            }[dialog.kind]
+          )}
+          onResolve={onDialogResolve}
+          onClose={() => setDialog(null)}
+        />
       )}
     </div>
   );

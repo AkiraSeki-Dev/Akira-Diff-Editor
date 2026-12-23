@@ -1053,6 +1053,213 @@ fn repo_log_sync(repo: String, limit: u32) -> Result<Vec<Commit>, String> {
     Ok(commits)
 }
 
+// ---------- commit actions (history right-click menu) ----------
+
+/// Rewrite HEAD's message. Frontend restricts this to the latest commit.
+#[tauri::command]
+pub(crate) async fn repo_amend(repo: String, message: String) -> Result<String, String> {
+    block(move || {
+        run_git(Some(&repo), &[arg("commit"), arg("--amend"), arg("-m"), arg(&message)])
+            .map(|o| o.trim().to_string())
+    })
+    .await
+}
+
+/// `git reset --soft HEAD^` — undo the latest commit, keep changes staged.
+#[tauri::command]
+pub(crate) async fn repo_undo_commit(repo: String) -> Result<String, String> {
+    block(move || {
+        run_git(Some(&repo), &[arg("reset"), arg("--soft"), arg("HEAD^")])
+            .map(|o| o.trim().to_string())
+    })
+    .await
+}
+
+/// `git reset --soft|mixed|hard <sha>` — move the branch to that commit.
+#[tauri::command]
+pub(crate) async fn repo_reset_to(
+    repo: String,
+    sha: String,
+    mode: String,
+) -> Result<String, String> {
+    block(move || {
+        let m = match mode.as_str() {
+            "soft" => "soft",
+            "mixed" => "mixed",
+            "hard" => "hard",
+            _ => return Err("unknown reset mode".into()),
+        };
+        run_git(Some(&repo), &[arg("reset"), arg(&format!("--{m}")), arg(&sha)])
+            .map(|o| o.trim().to_string())
+    })
+    .await
+}
+
+/// Detached checkout of a commit.
+#[tauri::command]
+pub(crate) async fn repo_checkout_commit(repo: String, sha: String) -> Result<String, String> {
+    block(move || {
+        run_git(Some(&repo), &[arg("checkout"), arg("--detach"), arg(&sha)])
+            .map(|o| o.trim().to_string())
+    })
+    .await
+}
+
+/// New commit that undoes this one.
+#[tauri::command]
+pub(crate) async fn repo_revert_commit(repo: String, sha: String) -> Result<String, String> {
+    block(move || {
+        run_git(Some(&repo), &[arg("revert"), arg("--no-edit"), arg(&sha)])
+            .map(|o| o.trim().to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn repo_branch_from(
+    repo: String,
+    name: String,
+    sha: String,
+) -> Result<String, String> {
+    block(move || {
+        run_git(Some(&repo), &[arg("branch"), arg(&name), arg(&sha)])
+            .map(|o| o.trim().to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn repo_tag_commit(
+    repo: String,
+    name: String,
+    sha: String,
+) -> Result<String, String> {
+    block(move || {
+        run_git(Some(&repo), &[arg("tag"), arg(&name), arg(&sha)])
+            .map(|o| o.trim().to_string())
+    })
+    .await
+}
+
+/// Tags pointing at a commit (empty = none).
+#[tauri::command]
+pub(crate) async fn repo_commit_tags(repo: String, sha: String) -> Result<Vec<String>, String> {
+    block(move || repo_commit_tags_sync(repo, sha)).await
+}
+
+fn repo_commit_tags_sync(repo: String, sha: String) -> Result<Vec<String>, String> {
+    let out = run_git(Some(&repo), &[arg("tag"), arg("--points-at"), arg(&sha)])?;
+    Ok(out
+        .lines()
+        .map(|l| l.trim().to_string())
+        .filter(|l| !l.is_empty())
+        .collect())
+}
+
+/// Apply this commit on top of the current branch.
+#[tauri::command]
+pub(crate) async fn repo_cherry_pick(repo: String, sha: String) -> Result<String, String> {
+    block(move || {
+        match run_git(Some(&repo), &[arg("cherry-pick"), arg(&sha)]) {
+            Ok(out) => Ok(out.trim().to_string()),
+            Err(e) => {
+                // A conflict leaves a cherry-pick in flight — abort it so
+                // the repo isn't left half-rewritten.
+                let _ = run_git(Some(&repo), &[arg("cherry-pick"), arg("--abort")]);
+                Err(format!("cherry-pick failed ({e}) — aborted"))
+            }
+        }
+    })
+    .await
+}
+
+/// Move an unpushed commit one step toward "up" (HEAD) or "down" (root).
+/// Rewrites SHAs via a reset + cherry-pick dance; any conflict aborts and
+/// leaves the branch untouched.
+#[tauri::command]
+pub(crate) async fn repo_reorder(
+    repo: String,
+    sha: String,
+    dir: String,
+) -> Result<String, String> {
+    block(move || repo_reorder_sync(repo, sha, dir)).await
+}
+
+fn repo_reorder_sync(repo: String, sha: String, dir: String) -> Result<String, String> {
+    let dir = match dir.as_str() {
+        "up" => "up",
+        "down" => "down",
+        _ => return Err("unknown direction".into()),
+    };
+
+    // The branch tip, so we can restore it if anything goes wrong.
+    let head = run_git(Some(&repo), &[arg("rev-parse"), arg("HEAD")])?.trim().to_string();
+
+    // Commits to replay, oldest first.
+    let replay: Vec<String> = if dir == "up" {
+        // X moves one step toward HEAD: replay X's neighbor (and what's
+        // above it), then X, in that order.
+        //   ... P - X - Y - Z(HEAD)  ->  ... P - Y - X - Z
+        let rest = run_git(
+            Some(&repo),
+            &[arg("rev-list"), arg("--reverse"), arg("--first-parent"), arg(&sha), arg("..HEAD")],
+        )?
+        .lines()
+        .map(|l| l.trim().to_string())
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>();
+        // rest = [Y, Z...] — we want [Y, Z..., X]
+        let mut v = rest;
+        v.push(sha);
+        v
+    } else {
+        // X moves one step toward the root, under its parent:
+        //   ... P2 - P - X - Y(HEAD)  ->  ... P2 - X' - P' - Y
+        // Replay X first, then its parent, then everything above X.
+        let parent = run_git(Some(&repo), &[arg("rev-parse"), arg(&format!("{sha}^"))])?
+            .trim()
+            .to_string();
+        let above = run_git(
+            Some(&repo),
+            &[arg("rev-list"), arg("--reverse"), arg("--first-parent"), arg(&sha), arg("..HEAD")],
+        )?
+        .lines()
+        .map(|l| l.trim().to_string())
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>();
+        let mut v = vec![sha, parent];
+        v.extend(above);
+        v
+    };
+
+    // Reset to the common base (first replayed commit's parent) and
+    // cherry-pick everything back in the new order.
+    let base = run_git(
+        Some(&repo),
+        &[arg("rev-parse"), arg(&format!("{}^", replay[0]))],
+    )?
+    .trim()
+    .to_string();
+
+    let result = (|| -> Result<String, String> {
+        run_git(Some(&repo), &[arg("reset"), arg("--hard"), arg(&base)])?;
+        for c in &replay {
+            run_git(Some(&repo), &[arg("cherry-pick"), arg(c)])?;
+        }
+        Ok(format!("reordered around {head}"))
+    })();
+
+    match result {
+        Ok(msg) => Ok(msg),
+        Err(e) => {
+            // Roll back to exactly where we started.
+            let _ = run_git(Some(&repo), &[arg("cherry-pick"), arg("--abort")]);
+            let _ = run_git(Some(&repo), &[arg("reset"), arg("--hard"), arg(&head)]);
+            Err(format!("reorder failed ({e}) — branch restored"))
+        }
+    }
+}
+
 #[tauri::command]
 pub(crate) async fn repo_clone(url: String, dest: String) -> Result<String, String> {
     block(move || repo_clone_sync(url, dest)).await
