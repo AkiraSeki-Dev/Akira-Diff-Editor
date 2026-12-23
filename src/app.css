@@ -844,12 +844,14 @@
 .diff-row.del {
   background: rgba(248, 81, 73, 0.16);
 }
-/* Full-width bar: tint the gutter to match, like GitHub's diff view. */
+/* Full-width bar: tint the gutter to match, like GitHub's diff view —
+   a darker shade than the code area so the line-number box reads as a
+   distinct, clickable element. */
 .diff-row.add .diff-ln {
-  background: rgba(46, 160, 67, 0.16);
+  background: rgba(46, 160, 67, 0.32);
 }
 .diff-row.del .diff-ln {
-  background: rgba(248, 81, 73, 0.16);
+  background: rgba(248, 81, 73, 0.32);
 }
 .diff-ln {
   width: 56px;
@@ -861,6 +863,8 @@
   color: var(--color-text-tertiary);
   user-select: none;
   background: var(--color-surface);
+  /* Hairline divider between the gutter box and the code (no layout shift). */
+  box-shadow: inset -1px 0 0 var(--color-border);
 }
 /* Clickable changed rows (line selection for discard). */
 .diff-row.clickable {
@@ -894,6 +898,8 @@
   cursor: pointer;
   pointer-events: auto;
   z-index: 3;
+  /* Subtle darker sliver at rest so the block-select zone is visible. */
+  background: rgba(0, 0, 0, 0.18);
 }
 /* Hover previews (single line or block). */
 .diff-row.hov {
