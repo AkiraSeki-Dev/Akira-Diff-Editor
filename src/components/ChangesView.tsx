@@ -67,6 +67,11 @@ export default function ChangesView({ repo, onRefresh }: Props) {
   const diskPath = (f: ChangedFile) => `${repo.path}/${f.path}`;
   // Files deleted from the working tree are gone — nothing to open.
   const onDisk = (f: ChangedFile) => f.worktreeStatus !== "D";
+  // Double-click / menu "Open file": launch in the Windows default app.
+  const openFile = (f: ChangedFile) =>
+    git.openWithDefault(diskPath(f)).catch((e) =>
+      showToast(`Could not open file: ${String(e)}`)
+    );
 
   const isSvn = repo.kind === "svn";
   const files = status?.files ?? [];
@@ -164,6 +169,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
                 selected={selectedFile === f.path}
                 dirty={dirtyFile === f.path}
                 onClick={() => selectFile(f.path)}
+                onDoubleClick={() => openFile(f)}
                 onUnstage={() => unstage(f.path)}
                 onDiscard={() => discard(f)}
                 onContextMenu={(e) => openCtxMenu(e, f, true)}
@@ -193,6 +199,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
                 selected={selectedFile === f.path}
                 dirty={dirtyFile === f.path}
                 onClick={() => selectFile(f.path)}
+                onDoubleClick={() => openFile(f)}
                 onStage={isSvn ? undefined : () => stage(f.path)}
                 onDiscard={isSvn ? undefined : () => discard(f)}
                 onContextMenu={(e) => openCtxMenu(e, f, !isSvn)}
@@ -301,6 +308,7 @@ function FileRow({
   selected,
   dirty = false,
   onClick,
+  onDoubleClick,
   onStage,
   onUnstage,
   onDiscard,
@@ -311,6 +319,7 @@ function FileRow({
   selected: boolean;
   dirty?: boolean;
   onClick: () => void;
+  onDoubleClick?: () => void;
   onStage?: () => void;
   onUnstage?: () => void;
   onDiscard?: () => void;
@@ -331,7 +340,9 @@ function FileRow({
   return (
     <div
       className={`file-row ${selected ? "selected" : ""}`}
+      title="Double-click to open in its default app"
       onClick={onClick}
+      onDoubleClick={onDoubleClick}
       onContextMenu={onContextMenu}
     >
       {dirty && (
