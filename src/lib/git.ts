@@ -79,6 +79,10 @@ export const git = {
     invoke<string>("repo_ref_file", { repo, refspec, path }),
   imageBytes: (repo: string, refspec: string, path: string) =>
     invoke<string | null>("repo_image_bytes", { repo, refspec, path }),
+  revealInExplorer: (path: string) =>
+    invoke<void>("reveal_in_explorer", { path }),
+  openWithDefault: (path: string) =>
+    invoke<void>("open_with_default", { path }),
   clone: (url: string, dest: string) =>
     invoke<string>("repo_clone", { url, dest }),
   readFile: (repo: string, path: string) =>

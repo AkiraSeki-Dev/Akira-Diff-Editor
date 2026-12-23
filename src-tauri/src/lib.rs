@@ -59,6 +59,8 @@ pub fn run() {
             git::git_remove_credentials,
             git::github_oauth_login,
             git::open_url,
+            git::reveal_in_explorer,
+            git::open_with_default,
             repos::repos_load,
             repos::repos_save,
             svn::svn_open,

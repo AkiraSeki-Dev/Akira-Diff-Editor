@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import wordmark from "../assets/akira-logo.png";
 import {
@@ -17,6 +18,36 @@ export default function Sidebar() {
   const openAliasDialog = useAppStore((s) => s.openAliasDialog);
   const setCloneDialogOpen = useAppStore((s) => s.setCloneDialogOpen);
   const showToast = useAppStore((s) => s.showToast);
+  const [ctxRepo, setCtxRepo] = useState<{
+    x: number;
+    y: number;
+    repo: Repo;
+  } | null>(null);
+
+  // Close the repo context menu on any click / Escape / blur.
+  useEffect(() => {
+    if (!ctxRepo) return;
+    const close = () => setCtxRepo(null);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+    window.addEventListener("click", close);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("blur", close);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("blur", close);
+    };
+  }, [ctxRepo]);
+
+  const openRepoCtxMenu = (e: React.MouseEvent, repo: Repo) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setCtxRepo({
+      x: Math.min(e.clientX, window.innerWidth - 190),
+      y: Math.min(e.clientY, window.innerHeight - 40),
+      repo,
+    });
+  };
 
   const openRepo = async () => {
     try {
@@ -59,6 +90,7 @@ export default function Sidebar() {
                 key={repo.id}
                 className={`repo-item ${repo.id === activeRepoId ? "active" : ""}`}
                 onClick={() => selectRepo(repo.id)}
+                onContextMenu={(e) => openRepoCtxMenu(e, repo)}
               >
                 <span className="repo-item-label">{displayAlias(repo)}</span>
                 <button
@@ -89,6 +121,26 @@ export default function Sidebar() {
       </div>
 
       <SidebarFooter />
+
+      {ctxRepo && (
+        <div
+          className="ctx-menu"
+          style={{ top: ctxRepo.y, left: ctxRepo.x }}
+        >
+          <button
+            className="ctx-menu-item"
+            onClick={() => {
+              const repo = ctxRepo.repo;
+              setCtxRepo(null);
+              git
+                .revealInExplorer(repo.path)
+                .catch((e) => showToast(`Could not open folder: ${String(e)}`));
+            }}
+          >
+            Open in File Explorer
+          </button>
+        </div>
+      )}
     </aside>
   );
 }

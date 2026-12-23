@@ -520,6 +520,11 @@
 .ctx-menu-item:hover {
   background: var(--color-border);
 }
+.ctx-menu-sep {
+  height: 1px;
+  margin: 6px 4px;
+  background: var(--color-border);
+}
 
 /* ---------- Branch menu ---------- */
 

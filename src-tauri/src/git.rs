@@ -632,6 +632,29 @@ pub(crate) fn repo_ref_file(
     run_git(Some(&repo), &[arg("show"), arg(&spec)])
 }
 
+/// Reveal a path in the file manager — files are selected in their folder.
+#[tauri::command]
+pub(crate) fn reveal_in_explorer(path: String) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        std::process::Command::new("explorer.exe")
+            .arg(format!("/select,{}", path))
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("failed to open explorer: {e}"))
+    }
+    #[cfg(not(windows))]
+    {
+        opener::open(&path).map_err(|e| format!("failed to open path: {e}"))
+    }
+}
+
+/// Open a file with its default application.
+#[tauri::command]
+pub(crate) fn open_with_default(path: String) -> Result<(), String> {
+    opener::open(&path).map_err(|e| format!("failed to open file: {e}"))
+}
+
 /// Binary file content as base64, for image previews. `refspec` is one of:
 ///   "disk"          — the working-copy file on disk
 ///   "git:<ref>"     — git show <ref>:<path>  (ref may be "" for the index)

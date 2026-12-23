@@ -29,6 +29,8 @@ export default function ChangesView({ repo, onRefresh }: Props) {
     x: number;
     y: number;
     file: ChangedFile;
+    /** SVN rows have no git actions (discard/stage). */
+    hasDiscard: boolean;
   } | null>(null);
 
   // Close the row context menu on any click / Escape / window blur.
@@ -53,13 +55,18 @@ export default function ChangesView({ repo, onRefresh }: Props) {
     hasDiscard: boolean
   ) => {
     e.preventDefault();
-    if (!hasDiscard) return; // SVN rows have no actions — stay quiet.
     setCtxMenu({
       x: Math.min(e.clientX, window.innerWidth - 190),
       y: Math.min(e.clientY, window.innerHeight - 46),
       file,
+      hasDiscard,
     });
   };
+
+  // Absolute path of a changed file on disk (for open / reveal actions).
+  const diskPath = (f: ChangedFile) => `${repo.path}/${f.path}`;
+  // Files deleted from the working tree are gone — nothing to open.
+  const onDisk = (f: ChangedFile) => f.worktreeStatus !== "D";
 
   const isSvn = repo.kind === "svn";
   const files = status?.files ?? [];
@@ -238,18 +245,51 @@ export default function ChangesView({ repo, onRefresh }: Props) {
           className="ctx-menu"
           style={{ top: ctxMenu.y, left: ctxMenu.x }}
         >
-          <button
-            className="ctx-menu-item"
-            onClick={() => {
-              const f = ctxMenu.file;
-              setCtxMenu(null);
-              discard(f);
-            }}
-          >
-            {ctxMenu.file.indexStatus === "?"
-              ? "Delete file"
-              : "Discard changes"}
-          </button>
+          {onDisk(ctxMenu.file) && (
+            <>
+              <button
+                className="ctx-menu-item"
+                onClick={() => {
+                  const f = ctxMenu.file;
+                  setCtxMenu(null);
+                  git
+                    .openWithDefault(diskPath(f))
+                    .catch((e) => showToast(`Could not open file: ${String(e)}`));
+                }}
+              >
+                Open file
+              </button>
+              <button
+                className="ctx-menu-item"
+                onClick={() => {
+                  const f = ctxMenu.file;
+                  setCtxMenu(null);
+                  git
+                    .revealInExplorer(diskPath(f))
+                    .catch((e) =>
+                      showToast(`Could not open folder: ${String(e)}`)
+                    );
+                }}
+              >
+                Open in File Explorer
+              </button>
+              {ctxMenu.hasDiscard && <div className="ctx-menu-sep" />}
+            </>
+          )}
+          {ctxMenu.hasDiscard && (
+            <button
+              className="ctx-menu-item"
+              onClick={() => {
+                const f = ctxMenu.file;
+                setCtxMenu(null);
+                discard(f);
+              }}
+            >
+              {ctxMenu.file.indexStatus === "?"
+                ? "Delete file"
+                : "Discard changes"}
+            </button>
+          )}
         </div>
       )}
     </div>
