@@ -21,6 +21,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
   const dirtyFile = useAppStore((s) => s.dirtyFile);
   const showToast = useAppStore((s) => s.showToast);
   const setBusy = useAppStore((s) => s.setBusy);
+  const busy = useAppStore((s) => s.busy);
 
   const [summary, setSummary] = useState("");
   const [description, setDescription] = useState("");
@@ -130,16 +131,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
       await git.commit(repo.path, fullMessage);
       setSummary("");
       setDescription("");
-      // Commit doubles as push (the header no longer has a push button).
-      // Repos without an upstream simply skip the push.
-      let pushed = false;
-      try {
-        await git.push(repo.path);
-        pushed = true;
-      } catch {
-        /* no upstream, rejected, etc. — commit still succeeded */
-      }
-      showToast(pushed ? "Committed & pushed" : "Committed (not pushed)");
+      showToast("Committed");
       onRefresh();
     } catch (e) {
       showToast(`Commit failed: ${String(e)}`);
@@ -148,6 +140,14 @@ export default function ChangesView({ repo, onRefresh }: Props) {
       setBusy(null);
     }
   };
+
+  // Push is separate on purpose — commit several times, then push once
+  // so the remote (and Discord) sees one batch, not one ping per commit.
+  const push = () =>
+    act("Pushing", async () => {
+      await git.push(repo.path);
+      showToast("Pushed to origin");
+    });
 
   return (
     <div className="changes">
@@ -237,11 +237,19 @@ export default function ChangesView({ repo, onRefresh }: Props) {
               : `${staged.length} staged`}
           </span>
           <button
+            className="btn btn-ghost"
+            onClick={push}
+            disabled={(status?.ahead ?? 0) === 0 || busy !== null}
+            title="Push local commits to origin"
+          >
+            Push origin{status && status.ahead > 0 ? ` · ${status.ahead} ahead` : ""}
+          </button>
+          <button
             className="btn btn-primary"
             onClick={commit}
             disabled={committing}
           >
-            {committing ? "Committing…" : "Commit & push"}
+            {committing ? "Committing…" : "Commit"}
           </button>
         </div>
       </div>
