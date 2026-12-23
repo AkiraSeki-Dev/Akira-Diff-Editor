@@ -960,18 +960,6 @@ body.resizing-col * {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.file-actions {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-  opacity: 0;
-  transition: opacity 0.12s ease;
-}
-.file-row:hover .file-actions,
-.file-row.selected .file-actions {
-  opacity: 1;
-}
 .icon-btn {
   width: 24px;
   height: 24px;

@@ -317,10 +317,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
                 dirty={dirtyFile === f.path}
                 onClick={(e) => onRowClick(e, f)}
                 onDoubleClick={() => openFile(f)}
-                onUnstage={() => unstage(f.path)}
-                onDiscard={() => discard(f)}
                 onContextMenu={(e) => openCtxMenu(e, f, true, false)}
-                unstageLabel="Unstage"
               />
             ))}
           </section>
@@ -351,8 +348,6 @@ export default function ChangesView({ repo, onRefresh }: Props) {
                 dirty={dirtyFile === f.path}
                 onClick={(e) => onRowClick(e, f)}
                 onDoubleClick={() => openFile(f)}
-                onStage={isSvn || isConflict(f) ? undefined : () => stage(f.path)}
-                onDiscard={isSvn || isConflict(f) ? undefined : () => discard(f)}
                 onContextMenu={(e) => openCtxMenu(e, f, true, isConflict(f))}
               />
             ))
@@ -455,9 +450,9 @@ export default function ChangesView({ repo, onRefresh }: Props) {
               >
                 Open in File Explorer
               </button>
-              {ctxMenu.hasDiscard && !ctxMenu.conflict && (
-              <div className="ctx-menu-sep" />
-            )}
+              {(ctxMenu.hasDiscard || (!isSvn && !ctxMenu.conflict)) && (
+                <div className="ctx-menu-sep" />
+              )}
             </>
           )}
           {ctxMenu.conflict ? (
@@ -512,21 +507,47 @@ export default function ChangesView({ repo, onRefresh }: Props) {
               </button>
             </>
           ) : (
-            ctxMenu.hasDiscard && (
-              <button
-                className="ctx-menu-item"
-                onClick={() => {
-                  const f = ctxMenu.file;
-                  setCtxMenu(null);
-                  discard(f);
-                }}
-              >
-                {ctxMenu.file.indexStatus === "?" ||
-                (isSvn && ctxMenu.file.worktreeStatus === "?")
-                  ? "Delete file"
-                  : "Discard changes"}
-              </button>
-            )
+            <>
+              {!isSvn && !ctxMenu.conflict && !stagedSet.has(ctxMenu.file.path) && (
+                <button
+                  className="ctx-menu-item"
+                  onClick={() => {
+                    const p = ctxMenu.file.path;
+                    setCtxMenu(null);
+                    stage(p);
+                  }}
+                >
+                  Stage changes
+                </button>
+              )}
+              {!isSvn && stagedSet.has(ctxMenu.file.path) && (
+                <button
+                  className="ctx-menu-item"
+                  onClick={() => {
+                    const p = ctxMenu.file.path;
+                    setCtxMenu(null);
+                    unstage(p);
+                  }}
+                >
+                  Unstage
+                </button>
+              )}
+              {ctxMenu.hasDiscard && (
+                <button
+                  className="ctx-menu-item"
+                  onClick={() => {
+                    const f = ctxMenu.file;
+                    setCtxMenu(null);
+                    discard(f);
+                  }}
+                >
+                  {ctxMenu.file.indexStatus === "?" ||
+                  (isSvn && ctxMenu.file.worktreeStatus === "?")
+                    ? "Delete file"
+                    : "Discard changes"}
+                </button>
+              )}
+            </>
           )}
         </div>
       )}
@@ -540,22 +561,14 @@ function FileRow({
   dirty = false,
   onClick,
   onDoubleClick,
-  onStage,
-  onUnstage,
-  onDiscard,
   onContextMenu,
-  unstageLabel = "Unstage",
 }: {
   file: ChangedFile;
   selected: boolean;
   dirty?: boolean;
   onClick: (e: React.MouseEvent) => void;
   onDoubleClick?: () => void;
-  onStage?: () => void;
-  onUnstage?: () => void;
-  onDiscard?: () => void;
   onContextMenu?: (e: React.MouseEvent) => void;
-  unstageLabel?: string;
 }) {
   // Unmerged slots ('U') mean a merge conflict — red C badge.
   const conflict = file.indexStatus === "U" || file.worktreeStatus === "U";
@@ -587,37 +600,8 @@ function FileRow({
         <span className="file-dirty-dot" title="Unsaved changes" />
       )}
       <span className="file-path">{file.path}</span>
-      <span className="file-actions" onClick={(e) => e.stopPropagation()}>
-        {onStage && (
-          <button
-            className="icon-btn"
-            title="Stage changes"
-            onClick={onStage}
-          >
-            S
-          </button>
-        )}
-        {onUnstage && (
-          <button
-            className="icon-btn"
-            title={unstageLabel}
-            onClick={onUnstage}
-          >
-            U
-          </button>
-        )}
-        {onDiscard && (
-          <button
-            className="icon-btn"
-            title="Discard changes"
-            onClick={onDiscard}
-          >
-            D
-          </button>
-        )}
-        <span className={`file-badge${conflict ? " conflict" : ""}`}>
-          {badge}
-        </span>
+      <span className={`file-badge${conflict ? " conflict" : ""}`}>
+        {badge}
       </span>
     </div>
   );
