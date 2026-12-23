@@ -335,13 +335,14 @@
   font-size: 14px;
 }
 
-/* Full-width tab row under the header: two equal halves, the active
-   one gets an accent underline (GitHub Desktop style). */
+/* Tab row under the header, aligned to the left pane's width: two equal
+   halves, the active one gets an accent underline (GitHub Desktop style). */
 .tabs {
   display: flex;
+  width: 420px;
+  flex-shrink: 0;
   border-bottom: 1px solid var(--color-border);
   background: var(--color-surface);
-  flex-shrink: 0;
 }
 .tab {
   flex: 1;
@@ -476,9 +477,12 @@
 }
 /* ---------- Header sync button (fetch/pull/push) ---------- */
 
+/* Equal-width partner of .branch-menu so the divider sits in the middle. */
 .header-sync {
   position: relative;
   display: flex;
+  flex: 1 1 0%;
+  min-width: 0;
 }
 /* Ahead/behind count pills, e.g. "1 ↑" / "2 ↓". */
 .sync-pill {
