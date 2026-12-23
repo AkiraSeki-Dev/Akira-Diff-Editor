@@ -31,7 +31,11 @@ pub(crate) fn run_svn(cwd: &str, args: &[String]) -> Result<String, String> {
 
 /// Verify the folder is an SVN working copy; return its root.
 #[tauri::command]
-pub(crate) fn svn_open(path: String) -> Result<String, String> {
+pub(crate) async fn svn_open(path: String) -> Result<String, String> {
+    crate::git::block(move || svn_open_sync(path)).await
+}
+
+fn svn_open_sync(path: String) -> Result<String, String> {
     let out = run_svn(
         &path,
         &[arg("info"), arg("--show-item"), arg("wc-root")],
@@ -47,7 +51,11 @@ pub(crate) fn svn_open(path: String) -> Result<String, String> {
 /// interest; the status letter goes into `worktreeStatus` so the rest of
 /// the UI (badges, untracked detection) can reuse the git shapes.
 #[tauri::command]
-pub(crate) fn svn_status(repo: String) -> Result<RepoStatus, String> {
+pub(crate) async fn svn_status(repo: String) -> Result<RepoStatus, String> {
+    crate::git::block(move || svn_status_sync(repo)).await
+}
+
+fn svn_status_sync(repo: String) -> Result<RepoStatus, String> {
     let out = run_svn(&repo, &[arg("status")])?;
     let mut files = Vec::new();
     for line in out.lines() {
@@ -87,7 +95,14 @@ pub(crate) fn svn_status(repo: String) -> Result<RepoStatus, String> {
 /// Unversioned files produce no output — the frontend synthesizes an
 /// all-adds diff, same as git untracked files.
 #[tauri::command]
-pub(crate) fn svn_diff_file(repo: String, path: String) -> Result<Vec<DiffLine>, String> {
+pub(crate) async fn svn_diff_file(
+    repo: String,
+    path: String,
+) -> Result<Vec<DiffLine>, String> {
+    crate::git::block(move || svn_diff_file_sync(repo, path)).await
+}
+
+fn svn_diff_file_sync(repo: String, path: String) -> Result<Vec<DiffLine>, String> {
     let out = run_svn(&repo, &[arg("diff"), arg("--"), arg(&path)])?;
     Ok(parse_unified_diff(&out))
 }
@@ -95,7 +110,15 @@ pub(crate) fn svn_diff_file(repo: String, path: String) -> Result<Vec<DiffLine>,
 /// File content from "base" (the pristine copy in .svn) or "worktree"
 /// (on disk).
 #[tauri::command]
-pub(crate) fn svn_file_content(
+pub(crate) async fn svn_file_content(
+    repo: String,
+    path: String,
+    source: String,
+) -> Result<String, String> {
+    crate::git::block(move || svn_file_content_sync(repo, path, source)).await
+}
+
+fn svn_file_content_sync(
     repo: String,
     path: String,
     source: String,
@@ -113,7 +136,15 @@ pub(crate) fn svn_file_content(
 /// Write edited content back to the working copy (no commit — SVN has no
 /// staging).
 #[tauri::command]
-pub(crate) fn svn_save_file(
+pub(crate) async fn svn_save_file(
+    repo: String,
+    path: String,
+    contents: String,
+) -> Result<(), String> {
+    crate::git::block(move || svn_save_file_sync(repo, path, contents)).await
+}
+
+fn svn_save_file_sync(
     repo: String,
     path: String,
     contents: String,

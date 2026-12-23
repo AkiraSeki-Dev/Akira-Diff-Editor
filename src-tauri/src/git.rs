@@ -30,6 +30,20 @@ fn run_git(repo: Option<&str>, args: &[String]) -> Result<String, String> {
     }
 }
 
+/// Run a blocking closure on the thread pool and hand back its result.
+/// Tauri runs *sync* commands on the main thread, which freezes the UI
+/// while git/svn works — so every heavy command is an async wrapper
+/// around its `*_sync` body dispatched through this helper.
+pub(crate) async fn block<F, T>(f: F) -> Result<T, String>
+where
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+    T: Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// Like `run_git` but keeps stdout as raw bytes (for binary file content).
 fn run_git_bytes(repo: Option<&str>, args: &[String]) -> Result<Vec<u8>, String> {
     let mut cmd = Command::new("git");
@@ -347,13 +361,21 @@ pub struct Commit {
 // ---------- commands ----------
 
 #[tauri::command]
-pub(crate) fn repo_open(path: String) -> Result<String, String> {
+pub(crate) async fn repo_open(path: String) -> Result<String, String> {
+    block(move || repo_open_sync(path)).await
+}
+
+fn repo_open_sync(path: String) -> Result<String, String> {
     let out = run_git(Some(&path), &[arg("rev-parse"), arg("--show-toplevel")])?;
     Ok(out.trim().to_string())
 }
 
 #[tauri::command]
-pub(crate) fn repo_status(repo: String) -> Result<RepoStatus, String> {
+pub(crate) async fn repo_status(repo: String) -> Result<RepoStatus, String> {
+    block(move || repo_status_sync(repo)).await
+}
+
+fn repo_status_sync(repo: String) -> Result<RepoStatus, String> {
     let out = run_git(
         Some(&repo),
         &[arg("status"), arg("--porcelain=v1"), arg("--branch")],
@@ -409,7 +431,11 @@ pub(crate) fn repo_status(repo: String) -> Result<RepoStatus, String> {
 }
 
 #[tauri::command]
-pub(crate) fn repo_branches(repo: String) -> Result<Vec<String>, String> {
+pub(crate) async fn repo_branches(repo: String) -> Result<Vec<String>, String> {
+    block(move || repo_branches_sync(repo)).await
+}
+
+fn repo_branches_sync(repo: String) -> Result<Vec<String>, String> {
     let out = run_git(
         Some(&repo),
         &[arg("branch"), arg("--format=%(refname:short)")],
@@ -422,12 +448,26 @@ pub(crate) fn repo_branches(repo: String) -> Result<Vec<String>, String> {
 }
 
 #[tauri::command]
-pub(crate) fn repo_checkout(repo: String, branch: String) -> Result<String, String> {
+pub(crate) async fn repo_checkout(
+    repo: String,
+    branch: String,
+) -> Result<String, String> {
+    block(move || repo_checkout_sync(repo, branch)).await
+}
+
+fn repo_checkout_sync(repo: String, branch: String) -> Result<String, String> {
     run_git(Some(&repo), &[arg("checkout"), arg(&branch)])
 }
 
 #[tauri::command]
-pub(crate) fn repo_branch_create(repo: String, name: String) -> Result<String, String> {
+pub(crate) async fn repo_branch_create(
+    repo: String,
+    name: String,
+) -> Result<String, String> {
+    block(move || repo_branch_create_sync(repo, name)).await
+}
+
+fn repo_branch_create_sync(repo: String, name: String) -> Result<String, String> {
     run_git(Some(&repo), &[arg("checkout"), arg("-b"), arg(&name)])
 }
 
@@ -527,7 +567,16 @@ pub(crate) fn parse_unified_diff(out: &str) -> Vec<DiffLine> {
 }
 
 #[tauri::command]
-pub(crate) fn repo_diff_file(
+pub(crate) async fn repo_diff_file(
+    repo: String,
+    path: String,
+    staged: bool,
+    new_file: bool,
+) -> Result<Vec<DiffLine>, String> {
+    block(move || repo_diff_file_sync(repo, path, staged, new_file)).await
+}
+
+fn repo_diff_file_sync(
     repo: String,
     path: String,
     staged: bool,
@@ -563,10 +612,14 @@ pub(crate) fn repo_diff_file(
 /// Files changed in a commit. `--root` makes the initial commit list its
 /// files instead of nothing.
 #[tauri::command]
-pub(crate) fn repo_commit_files(
+pub(crate) async fn repo_commit_files(
     repo: String,
     hash: String,
 ) -> Result<Vec<CommitFile>, String> {
+    block(move || repo_commit_files_sync(repo, hash)).await
+}
+
+fn repo_commit_files_sync(repo: String, hash: String) -> Result<Vec<CommitFile>, String> {
     let out = run_git(
         Some(&repo),
         &[
@@ -601,7 +654,15 @@ pub(crate) fn repo_commit_files(
 /// The diff a commit made to one file (vs its parent; vs the empty tree
 /// for the root commit), parsed to DiffLine.
 #[tauri::command]
-pub(crate) fn repo_commit_file_diff(
+pub(crate) async fn repo_commit_file_diff(
+    repo: String,
+    hash: String,
+    path: String,
+) -> Result<Vec<DiffLine>, String> {
+    block(move || repo_commit_file_diff_sync(repo, hash, path)).await
+}
+
+fn repo_commit_file_diff_sync(
     repo: String,
     hash: String,
     path: String,
@@ -623,7 +684,15 @@ pub(crate) fn repo_commit_file_diff(
 /// File content at an arbitrary ref: "<hash>" or "<hash>^" (parent).
 /// Errors when the file doesn't exist at that ref.
 #[tauri::command]
-pub(crate) fn repo_ref_file(
+pub(crate) async fn repo_ref_file(
+    repo: String,
+    refspec: String,
+    path: String,
+) -> Result<String, String> {
+    block(move || repo_ref_file_sync(repo, refspec, path)).await
+}
+
+fn repo_ref_file_sync(
     repo: String,
     refspec: String,
     path: String,
@@ -661,7 +730,15 @@ pub(crate) fn open_with_default(path: String) -> Result<(), String> {
 ///   "svn:base"      — svn cat (pristine copy)
 /// Returns None when the file doesn't exist at that ref.
 #[tauri::command]
-pub(crate) fn repo_image_bytes(
+pub(crate) async fn repo_image_bytes(
+    repo: String,
+    refspec: String,
+    path: String,
+) -> Result<Option<String>, String> {
+    block(move || repo_image_bytes_sync(repo, refspec, path)).await
+}
+
+fn repo_image_bytes_sync(
     repo: String,
     refspec: String,
     path: String,
@@ -687,14 +764,22 @@ pub(crate) fn repo_image_bytes(
 }
 
 #[tauri::command]
-pub(crate) fn repo_stage(repo: String, path: String) -> Result<(), String> {
+pub(crate) async fn repo_stage(repo: String, path: String) -> Result<(), String> {
+    block(move || repo_stage_sync(repo, path)).await
+}
+
+fn repo_stage_sync(repo: String, path: String) -> Result<(), String> {
     let _ = resolve_in_repo(&repo, &path)?;
     run_git(Some(&repo), &[arg("add"), arg("-A"), arg("--"), arg(&path)])?;
     Ok(())
 }
 
 #[tauri::command]
-pub(crate) fn repo_unstage(repo: String, path: String) -> Result<(), String> {
+pub(crate) async fn repo_unstage(repo: String, path: String) -> Result<(), String> {
+    block(move || repo_unstage_sync(repo, path)).await
+}
+
+fn repo_unstage_sync(repo: String, path: String) -> Result<(), String> {
     let _ = resolve_in_repo(&repo, &path)?;
     run_git(
         Some(&repo),
@@ -704,7 +789,11 @@ pub(crate) fn repo_unstage(repo: String, path: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub(crate) fn repo_discard(repo: String, path: String) -> Result<(), String> {
+pub(crate) async fn repo_discard(repo: String, path: String) -> Result<(), String> {
+    block(move || repo_discard_sync(repo, path)).await
+}
+
+fn repo_discard_sync(repo: String, path: String) -> Result<(), String> {
     let abs = resolve_in_repo(&repo, &path)?;
     let st = run_git(
         Some(&repo),
@@ -742,7 +831,14 @@ fn remove_path(p: &Path) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub(crate) fn repo_commit(repo: String, message: String) -> Result<String, String> {
+pub(crate) async fn repo_commit(
+    repo: String,
+    message: String,
+) -> Result<String, String> {
+    block(move || repo_commit_sync(repo, message)).await
+}
+
+fn repo_commit_sync(repo: String, message: String) -> Result<String, String> {
     if message.trim().is_empty() {
         return Err("commit message is required".into());
     }
@@ -750,7 +846,11 @@ pub(crate) fn repo_commit(repo: String, message: String) -> Result<String, Strin
 }
 
 #[tauri::command]
-pub(crate) fn repo_push(repo: String) -> Result<String, String> {
+pub(crate) async fn repo_push(repo: String) -> Result<String, String> {
+    block(move || repo_push_sync(repo)).await
+}
+
+fn repo_push_sync(repo: String) -> Result<String, String> {
     match run_git(Some(&repo), &[arg("push")]) {
         Ok(out) => Ok(out.trim().to_string()),
         // No upstream yet — try to set it.
@@ -765,13 +865,21 @@ pub(crate) fn repo_push(repo: String) -> Result<String, String> {
 }
 
 #[tauri::command]
-pub(crate) fn repo_pull(repo: String) -> Result<String, String> {
+pub(crate) async fn repo_pull(repo: String) -> Result<String, String> {
+    block(move || repo_pull_sync(repo)).await
+}
+
+fn repo_pull_sync(repo: String) -> Result<String, String> {
     let out = run_git(Some(&repo), &[arg("pull"), arg("--ff-only")])?;
     Ok(out.trim().to_string())
 }
 
 #[tauri::command]
-pub(crate) fn repo_fetch(repo: String) -> Result<String, String> {
+pub(crate) async fn repo_fetch(repo: String) -> Result<String, String> {
+    block(move || repo_fetch_sync(repo)).await
+}
+
+fn repo_fetch_sync(repo: String) -> Result<String, String> {
     let out = run_git(Some(&repo), &[arg("fetch")])?;
     Ok(out.trim().to_string())
 }
@@ -790,7 +898,13 @@ pub struct UpstreamDiff {
 /// What a `git pull` would bring in: file stats between HEAD and the
 /// current branch's upstream.
 #[tauri::command]
-pub(crate) fn repo_upstream_diff(repo: String) -> Result<UpstreamDiff, String> {
+pub(crate) async fn repo_upstream_diff(
+    repo: String,
+) -> Result<UpstreamDiff, String> {
+    block(move || repo_upstream_diff_sync(repo)).await
+}
+
+fn repo_upstream_diff_sync(repo: String) -> Result<UpstreamDiff, String> {
     let upstream = run_git(
         Some(&repo),
         &[arg("rev-parse"), arg("--abbrev-ref"), arg("@{upstream}")],
@@ -814,7 +928,11 @@ pub(crate) fn repo_upstream_diff(repo: String) -> Result<UpstreamDiff, String> {
 }
 
 #[tauri::command]
-pub(crate) fn repo_log(repo: String, limit: u32) -> Result<Vec<Commit>, String> {
+pub(crate) async fn repo_log(repo: String, limit: u32) -> Result<Vec<Commit>, String> {
+    block(move || repo_log_sync(repo, limit)).await
+}
+
+fn repo_log_sync(repo: String, limit: u32) -> Result<Vec<Commit>, String> {
     let pretty = "--pretty=format:%H\x1f%h\x1f%s\x1f%an\x1f%aI".to_string();
     let n = format!("-n {limit}");
     let out = run_git(
@@ -838,7 +956,11 @@ pub(crate) fn repo_log(repo: String, limit: u32) -> Result<Vec<Commit>, String> 
 }
 
 #[tauri::command]
-pub(crate) fn repo_clone(url: String, dest: String) -> Result<String, String> {
+pub(crate) async fn repo_clone(url: String, dest: String) -> Result<String, String> {
+    block(move || repo_clone_sync(url, dest)).await
+}
+
+fn repo_clone_sync(url: String, dest: String) -> Result<String, String> {
     run_git(None, &[arg("clone"), arg(&url), arg(&dest)])?;
     Ok(dest)
 }
@@ -846,7 +968,15 @@ pub(crate) fn repo_clone(url: String, dest: String) -> Result<String, String> {
 /// Fetch a file's content from one of: "head" (HEAD), "index" (staged),
 /// "worktree" (on disk). Errors mean the file doesn't exist in that source.
 #[tauri::command]
-pub(crate) fn repo_file_content(
+pub(crate) async fn repo_file_content(
+    repo: String,
+    path: String,
+    source: String,
+) -> Result<String, String> {
+    block(move || repo_file_content_sync(repo, path, source)).await
+}
+
+fn repo_file_content_sync(
     repo: String,
     path: String,
     source: String,
@@ -869,7 +999,14 @@ pub(crate) fn repo_file_content(
 }
 
 #[tauri::command]
-pub(crate) fn repo_read_file(repo: String, path: String) -> Result<String, String> {
+pub(crate) async fn repo_read_file(
+    repo: String,
+    path: String,
+) -> Result<String, String> {
+    block(move || repo_read_file_sync(repo, path)).await
+}
+
+fn repo_read_file_sync(repo: String, path: String) -> Result<String, String> {
     let p = resolve_in_repo(&repo, &path)?;
     std::fs::read_to_string(&p).map_err(|e| e.to_string())
 }
@@ -884,10 +1021,14 @@ fn git_credentials_path() -> Result<PathBuf, String> {
 /// Store a GitHub token in ~/.git-credentials (the standard `store`
 /// helper format) so push/pull authenticate without prompts.
 #[tauri::command]
-pub(crate) fn git_save_credentials(
+pub(crate) async fn git_save_credentials(
     user: String,
     token: String,
 ) -> Result<(), String> {
+    block(move || git_save_credentials_sync(user, token)).await
+}
+
+fn git_save_credentials_sync(user: String, token: String) -> Result<(), String> {
     let p = git_credentials_path()?;
     let line = format!("https://{}:{}@github.com", user, token);
     let mut lines: Vec<String> = std::fs::read_to_string(&p)
@@ -919,7 +1060,11 @@ pub(crate) fn git_save_credentials(
 
 /// Remove a user's stored credentials (sign out).
 #[tauri::command]
-pub(crate) fn git_remove_credentials(user: String) -> Result<(), String> {
+pub(crate) async fn git_remove_credentials(user: String) -> Result<(), String> {
+    block(move || git_remove_credentials_sync(user)).await
+}
+
+fn git_remove_credentials_sync(user: String) -> Result<(), String> {
     let p = git_credentials_path()?;
     if !p.exists() {
         return Ok(());
@@ -935,7 +1080,19 @@ pub(crate) fn git_remove_credentials(user: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub(crate) fn repo_save_file(repo: String, path: String, contents: String) -> Result<(), String> {
+pub(crate) async fn repo_save_file(
+    repo: String,
+    path: String,
+    contents: String,
+) -> Result<(), String> {
+    block(move || repo_save_file_sync(repo, path, contents)).await
+}
+
+fn repo_save_file_sync(
+    repo: String,
+    path: String,
+    contents: String,
+) -> Result<(), String> {
     let p = resolve_in_repo(&repo, &path)?;
     if let Some(parent) = p.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
