@@ -277,10 +277,11 @@
 .repo-header-left {
   display: flex;
   align-items: stretch;
-  /* Top edge is the app-wide line; bottom edge is the row's border. */
+  /* Top edge is the app-wide line; bottom edge is the row's border.
+     No overflow:hidden — it would clip the absolutely-positioned
+     popovers (branch menu, sync dropdown, SVN folder checklist). */
   border-left: 1px solid var(--color-border);
   border-right: 1px solid var(--color-border);
-  overflow: hidden;
   /* Full width of the left pane below — flush on both sides. */
   width: var(--left-w, 420px);
   flex-shrink: 0;

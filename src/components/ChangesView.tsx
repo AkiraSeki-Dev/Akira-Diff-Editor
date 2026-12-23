@@ -16,7 +16,6 @@ interface Props {
 export default function ChangesView({ repo, onRefresh }: Props) {
   const status = useAppStore((s) => s.status);
   const statusError = useAppStore((s) => s.statusError);
-  const selectedFile = useAppStore((s) => s.selectedFile);
   const setSelectedFile = useAppStore((s) => s.setSelectedFile);
   const dirtyFile = useAppStore((s) => s.dirtyFile);
   const showToast = useAppStore((s) => s.showToast);
@@ -37,6 +36,16 @@ export default function ChangesView({ repo, onRefresh }: Props) {
     /** Unmerged file — the menu offers "Mark conflict resolved" instead. */
     conflict: boolean;
   } | null>(null);
+  // Windows-style multi-select: plain click = single, Ctrl = toggle,
+  // Shift = range from the anchor.
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [anchor, setAnchor] = useState<string | null>(null);
+
+  // Fresh repo → no stale selection.
+  useEffect(() => {
+    setSel(new Set());
+    setAnchor(null);
+  }, [repo.path]);
 
   // Close the row context menu on any click / Escape / window blur.
   useEffect(() => {
@@ -129,15 +138,72 @@ export default function ChangesView({ repo, onRefresh }: Props) {
     act("Discarding", () => git.discard(repo.path, f.path));
   };
 
-  // Warn before switching away from a file that has unsaved edits.
-  const selectFile = (p: string) => {
+  // Row click: plain / Ctrl / Shift, like Windows Explorer.
+  const shownOrder = [...stagedShown, ...unstagedShown].map((f) => f.path);
+  const onRowClick = (e: React.MouseEvent, f: ChangedFile) => {
+    const p = f.path;
+    if (e.shiftKey && anchor) {
+      const a = shownOrder.indexOf(anchor);
+      const b = shownOrder.indexOf(p);
+      if (a !== -1 && b !== -1) {
+        const [lo, hi] = a < b ? [a, b] : [b, a];
+        const range = shownOrder.slice(lo, hi + 1);
+        setSel((prev) => {
+          const next = new Set(prev);
+          range.forEach((x) => next.add(x));
+          return next;
+        });
+      }
+      return; // the diff keeps showing its current file
+    }
+    if (e.ctrlKey || e.metaKey) {
+      setSel((prev) => {
+        const next = new Set(prev);
+        if (next.has(p)) next.delete(p);
+        else next.add(p);
+        return next;
+      });
+      setAnchor(p);
+      return;
+    }
+    // Plain click: single select, and show it in the diff (with the
+    // unsaved-edits guard).
     if (
       dirtyFile &&
       dirtyFile !== p &&
       !window.confirm(`Discard unsaved changes in ${dirtyFile}?`)
     )
       return;
+    setSel(new Set([p]));
+    setAnchor(p);
     setSelectedFile(p);
+  };
+
+  // Selection targets that still exist (a stage/discard can remove them).
+  const selTargets =
+    sel.size > 1
+      ? [...sel].filter((p) => files.some((f) => f.path === p))
+      : [];
+  const stagedSet = new Set(staged.map((f) => f.path));
+
+  const stageMany = (paths: string[]) =>
+    act(`Staging ${paths.length}`, () =>
+      Promise.all(paths.map((p) => git.stage(repo.path, p)))
+    );
+  const unstageMany = (paths: string[]) =>
+    act(`Unstaging ${paths.length}`, () =>
+      Promise.all(paths.map((p) => git.unstage(repo.path, p)))
+    );
+  const discardMany = (fs: ChangedFile[]) => {
+    if (
+      !window.confirm(
+        `Discard changes in ${fs.length} files? This cannot be undone.`
+      )
+    )
+      return;
+    act("Discarding", () =>
+      Promise.all(fs.map((f) => git.discard(repo.path, f.path)))
+    );
   };
 
   const commit = async () => {
@@ -234,9 +300,9 @@ export default function ChangesView({ repo, onRefresh }: Props) {
               <FileRow
                 key={f.path}
                 file={f}
-                selected={selectedFile === f.path}
+                selected={sel.has(f.path)}
                 dirty={dirtyFile === f.path}
-                onClick={() => selectFile(f.path)}
+                onClick={(e) => onRowClick(e, f)}
                 onDoubleClick={() => openFile(f)}
                 onUnstage={() => unstage(f.path)}
                 onDiscard={() => discard(f)}
@@ -268,9 +334,9 @@ export default function ChangesView({ repo, onRefresh }: Props) {
               <FileRow
                 key={f.path}
                 file={f}
-                selected={selectedFile === f.path}
+                selected={sel.has(f.path)}
                 dirty={dirtyFile === f.path}
-                onClick={() => selectFile(f.path)}
+                onClick={(e) => onRowClick(e, f)}
                 onDoubleClick={() => openFile(f)}
                 onStage={isSvn || isConflict(f) ? undefined : () => stage(f.path)}
                 onDiscard={isSvn || isConflict(f) ? undefined : () => discard(f)}
@@ -392,6 +458,46 @@ export default function ChangesView({ repo, onRefresh }: Props) {
             >
               Mark conflict resolved
             </button>
+          ) : ctxMenu.hasDiscard && selTargets.length > 1 ? (
+            <>
+              <div className="ctx-menu-sep" />
+              {selTargets.every((p) => !stagedSet.has(p)) && (
+                <button
+                  className="ctx-menu-item"
+                  onClick={() => {
+                    const t = selTargets;
+                    setCtxMenu(null);
+                    stageMany(t);
+                  }}
+                >
+                  Stage selected ({selTargets.length})
+                </button>
+              )}
+              {selTargets.every((p) => stagedSet.has(p)) && (
+                <button
+                  className="ctx-menu-item"
+                  onClick={() => {
+                    const t = selTargets;
+                    setCtxMenu(null);
+                    unstageMany(t);
+                  }}
+                >
+                  Unstage selected ({selTargets.length})
+                </button>
+              )}
+              <button
+                className="ctx-menu-item"
+                onClick={() => {
+                  const fs = files.filter(
+                    (f) => selTargets.includes(f.path) && !isConflict(f)
+                  );
+                  setCtxMenu(null);
+                  discardMany(fs);
+                }}
+              >
+                Discard changes in {selTargets.length} selected
+              </button>
+            </>
           ) : (
             ctxMenu.hasDiscard && (
               <button
@@ -429,7 +535,7 @@ function FileRow({
   file: ChangedFile;
   selected: boolean;
   dirty?: boolean;
-  onClick: () => void;
+  onClick: (e: React.MouseEvent) => void;
   onDoubleClick?: () => void;
   onStage?: () => void;
   onUnstage?: () => void;
