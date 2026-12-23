@@ -20,6 +20,14 @@ export default function App() {
     useAppStore.getState().initRepos();
   }, []);
 
+  // Suppress the webview's native right-click menu (Refresh / Inspect /
+  // More tools) everywhere — our own context menus preventDefault first.
+  useEffect(() => {
+    const block = (e: MouseEvent) => e.preventDefault();
+    window.addEventListener("contextmenu", block);
+    return () => window.removeEventListener("contextmenu", block);
+  }, []);
+
   // Apply the persisted theme (or clear overrides) on startup and change.
   useEffect(() => {
     const root = document.documentElement;

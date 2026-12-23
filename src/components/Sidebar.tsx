@@ -23,6 +23,21 @@ function loadCollapsed(): Record<string, boolean> {
   }
 }
 
+// Explicitly created folders (may be empty).
+const LS_FOLDERS = "akira:sbFolders";
+function loadFolders(): string[] {
+  try {
+    const raw = localStorage.getItem(LS_FOLDERS);
+    const v = raw ? JSON.parse(raw) : [];
+    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+function saveFolders(v: string[]): void {
+  localStorage.setItem(LS_FOLDERS, JSON.stringify(v));
+}
+
 export default function Sidebar() {
   const repos = useAppStore((s) => s.repos);
   const activeRepoId = useAppStore((s) => s.activeRepoId);
@@ -40,8 +55,46 @@ export default function Sidebar() {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(
     loadCollapsed
   );
+  const [namedFolders, setNamedFolders] = useState<string[]>(loadFolders);
   // Repo waiting for a new-folder name (context menu → New folder…).
   const [newFolderFor, setNewFolderFor] = useState<Repo | null>(null);
+  // Right-click on the empty sidebar area.
+  const [ctxEmpty, setCtxEmpty] = useState<{ x: number; y: number } | null>(
+    null
+  );
+  // Right-click on a folder header (rename / delete).
+  const [ctxGroup, setCtxGroup] = useState<{
+    x: number;
+    y: number;
+    name: string;
+  } | null>(null);
+  const [renameFolder, setRenameFolder] = useState<string | null>(null);
+  const [deleteFolder, setDeleteFolder] = useState<string | null>(null);
+  const [newFolderOpen, setNewFolderOpen] = useState(false);
+
+  const renameTo = (oldName: string, newName: string) => {
+    const n = newName.trim();
+    if (!n || n === oldName) return;
+    setNamedFolders((prev) => {
+      const next = prev.map((f) => (f === oldName ? n : f));
+      saveFolders(next);
+      return next;
+    });
+    for (const r of repos)
+      if (r.category === oldName) updateRepo(r.id, { category: n });
+  };
+
+  const deleteNamed = (name: string) => {
+    setNamedFolders((prev) => {
+      const next = prev.filter((f) => f !== name);
+      saveFolders(next);
+      return next;
+    });
+    for (const r of repos)
+      if (r.category === name) updateRepo(r.id, { category: undefined });
+  };
+  // Folder currently under a dragged repo ("" = the loose area).
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
 
   const toggleGroup = (name: string) =>
     setCollapsed((prev) => {
@@ -50,26 +103,40 @@ export default function Sidebar() {
       return next;
     });
 
-  // Slack-style groups: categories in first-seen order, unfiled repos
-  // render on their own.
-  const groups: { name: string; repos: Repo[] }[] = [];
-  for (const r of repos) {
-    if (!r.category) continue;
-    let g = groups.find((x) => x.name === r.category);
-    if (!g) {
-      g = { name: r.category, repos: [] };
-      groups.push(g);
+  const createFolder = (name: string) => {
+    const n = name.trim();
+    if (!n) return;
+    if (!namedFolders.includes(n)) {
+      const next = [...namedFolders, n];
+      setNamedFolders(next);
+      saveFolders(next);
     }
-    g.repos.push(r);
-  }
+  };
+
+  // Slack-style groups: named folders first (in creation order), then any
+  // category only a repo references, then unfiled repos.
+  const groupNames: string[] = [...namedFolders];
+  for (const r of repos)
+    if (r.category && !groupNames.includes(r.category))
+      groupNames.push(r.category);
+  const groups = groupNames.map((name) => ({
+    name,
+    repos: repos.filter((r) => r.category === name),
+  }));
   const loose = repos.filter((r) => !r.category);
 
   const renderRepo = (repo: Repo, nested: boolean) => (
     <div
       key={repo.id}
+      draggable
+      onDragStart={(e) => {
+        e.dataTransfer.setData("text/plain", repo.id);
+        e.dataTransfer.effectAllowed = "move";
+      }}
       className={`repo-item${nested ? " nested" : ""} ${
         repo.id === activeRepoId ? "active" : ""
       }`}
+      title="Click to open · drag onto a folder to file it"
       onClick={() => selectRepo(repo.id)}
       onContextMenu={(e) => openRepoCtxMenu(e, repo)}
     >
@@ -87,10 +154,14 @@ export default function Sidebar() {
     </div>
   );
 
-  // Close the repo context menu on any click / Escape / blur.
+  // Close the context menus on any click / Escape / blur.
   useEffect(() => {
-    if (!ctxRepo) return;
-    const close = () => setCtxRepo(null);
+    if (!ctxRepo && !ctxEmpty && !ctxGroup) return;
+    const close = () => {
+      setCtxRepo(null);
+      setCtxEmpty(null);
+      setCtxGroup(null);
+    };
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
     window.addEventListener("click", close);
     window.addEventListener("keydown", onKey);
@@ -100,7 +171,7 @@ export default function Sidebar() {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("blur", close);
     };
-  }, [ctxRepo]);
+  }, [ctxRepo, ctxEmpty, ctxGroup]);
 
   const openRepoCtxMenu = (e: React.MouseEvent, repo: Repo) => {
     e.preventDefault();
@@ -142,7 +213,30 @@ export default function Sidebar() {
 
       <div className="sidebar-section">
         <div className="sidebar-section-label">Repositories</div>
-        <div className="repo-list">
+        <div
+          className={`repo-list${dropTarget === "" ? " dropping" : ""}`}
+          onContextMenu={(e) => {
+            // Empty sidebar space → "New folder…" (rows stopPropagation).
+            e.preventDefault();
+            setCtxRepo(null);
+            setCtxEmpty({
+              x: Math.min(e.clientX, window.innerWidth - 190),
+              y: Math.min(e.clientY, window.innerHeight - 60),
+            });
+          }}
+          onDragOver={(e) => {
+            e.preventDefault();
+            if (dropTarget !== "") setDropTarget("");
+          }}
+          onDragLeave={() => setDropTarget(null)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDropTarget(null);
+            const id = e.dataTransfer.getData("text/plain");
+            const repo = repos.find((r) => r.id === id);
+            if (repo) updateRepo(repo.id, { category: undefined });
+          }}
+        >
           {repos.length === 0 ? (
             <div className="repo-empty">
               No repositories yet. Open or clone one to get started.
@@ -150,11 +244,44 @@ export default function Sidebar() {
           ) : (
             <>
               {groups.map((g) => (
-                <div key={g.name}>
+                <div
+                  key={g.name}
+                  className={`repo-group${
+                    dropTarget === g.name ? " dropping" : ""
+                  }`}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (dropTarget !== g.name) setDropTarget(g.name);
+                  }}
+                  onDragLeave={(e) => {
+                    e.stopPropagation();
+                    setDropTarget(null);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setDropTarget(null);
+                    const id = e.dataTransfer.getData("text/plain");
+                    const repo = repos.find((r) => r.id === id);
+                    if (repo) updateRepo(repo.id, { category: g.name });
+                  }}
+                >
                   <div
                     className="repo-group-header"
-                    title="Collapse / expand"
+                    title="Collapse / expand · drop a repo here to file it"
                     onClick={() => toggleGroup(g.name)}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setCtxRepo(null);
+                      setCtxEmpty(null);
+                      setCtxGroup({
+                        x: Math.min(e.clientX, window.innerWidth - 190),
+                        y: Math.min(e.clientY, window.innerHeight - 100),
+                        name: g.name,
+                      });
+                    }}
                   >
                     <span className="repo-group-icon">≡</span>
                     <span className="repo-group-name">{g.name}</span>
@@ -167,7 +294,13 @@ export default function Sidebar() {
                     </span>
                   </div>
                   {!collapsed[g.name] &&
-                    g.repos.map((repo) => renderRepo(repo, true))}
+                    (g.repos.length > 0
+                      ? g.repos.map((repo) => renderRepo(repo, true))
+                      : (
+                        <div className="repo-group-empty">
+                          Drop a repo here
+                        </div>
+                      ))}
                 </div>
               ))}
               {loose.map((repo) => renderRepo(repo, false))}
@@ -243,6 +376,103 @@ export default function Sidebar() {
             </button>
           )}
         </div>
+      )}
+
+      {ctxEmpty && (
+        <div
+          className="ctx-menu"
+          style={{ top: ctxEmpty.y, left: ctxEmpty.x }}
+        >
+          <button
+            className="ctx-menu-item"
+            onClick={() => {
+              setCtxEmpty(null);
+              setNewFolderOpen(true);
+            }}
+          >
+            New folder…
+          </button>
+        </div>
+      )}
+
+      {ctxGroup && (
+        <div
+          className="ctx-menu"
+          style={{ top: ctxGroup.y, left: ctxGroup.x }}
+        >
+          <button
+            className="ctx-menu-item"
+            onClick={() => {
+              setRenameFolder(ctxGroup.name);
+              setCtxGroup(null);
+            }}
+          >
+            Rename…
+          </button>
+          <button
+            className="ctx-menu-item"
+            onClick={() => {
+              setDeleteFolder(ctxGroup.name);
+              setCtxGroup(null);
+            }}
+          >
+            Delete folder
+          </button>
+        </div>
+      )}
+
+      {newFolderOpen && (
+        <PromptDialog
+          title="New folder"
+          message="Create a folder to file repos into"
+          input={{
+            placeholder: "Folder name (e.g. Arma4)",
+            submitLabel: "Create",
+            validate: (v: string) =>
+              v.trim() ? null : "Folder name cannot be empty",
+          }}
+          onResolve={(name) => {
+            createFolder(name);
+            setNewFolderOpen(false);
+          }}
+          onClose={() => setNewFolderOpen(false)}
+        />
+      )}
+
+      {renameFolder && (
+        <PromptDialog
+          title="Rename folder"
+          message={`Rename “${renameFolder}” (repos move with it)`}
+          input={{
+            placeholder: "New name",
+            submitLabel: "Rename",
+            validate: (v: string) =>
+              v.trim() ? null : "Folder name cannot be empty",
+          }}
+          onResolve={(name) => {
+            renameTo(renameFolder, name);
+            setRenameFolder(null);
+          }}
+          onClose={() => setRenameFolder(null)}
+        />
+      )}
+
+      {deleteFolder && (
+        <PromptDialog
+          title="Delete folder"
+          message={`Delete “${deleteFolder}”? Repos inside it stay in the list, just unfiled.`}
+          input={{
+            placeholder: `Type “${deleteFolder}” to confirm`,
+            submitLabel: "Delete",
+            validate: (v: string) =>
+              v.trim() === deleteFolder ? null : `Must match “${deleteFolder}”`,
+          }}
+          onResolve={() => {
+            deleteNamed(deleteFolder);
+            setDeleteFolder(null);
+          }}
+          onClose={() => setDeleteFolder(null)}
+        />
       )}
 
       {newFolderFor && (

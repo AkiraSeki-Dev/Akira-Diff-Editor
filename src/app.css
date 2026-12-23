@@ -154,6 +154,24 @@
   margin-left: 12px;
 }
 .repo-item {
+  cursor: grab;
+}
+/* Drop targets while dragging a repo. */
+.repo-group.dropping {
+  outline: 1px dashed var(--color-accent, #ff2200);
+  outline-offset: -1px;
+  border-radius: 6px;
+}
+.repo-list.dropping {
+  outline: 1px dashed var(--color-accent, #ff2200);
+  outline-offset: -2px;
+}
+.repo-group-empty {
+  padding: 4px 10px 6px 24px;
+  font-size: 12px;
+  color: var(--color-text-tertiary);
+}
+.repo-item {
   display: flex;
   align-items: center;
   gap: 6px;
