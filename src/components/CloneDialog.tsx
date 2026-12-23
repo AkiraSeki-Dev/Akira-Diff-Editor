@@ -38,6 +38,7 @@ export default function CloneDialog() {
   const [filter, setFilter] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const [cloning, setCloning] = useState(false);
+  const [ghCollapsed, setGhCollapsed] = useState<Record<string, boolean>>({});
 
   const loadGhRepos = async () => {
     if (!account?.token) {
@@ -105,6 +106,7 @@ export default function CloneDialog() {
       setUrl("");
       setFilter("");
       setSelected(null);
+      setGhCollapsed({});
       setLocalPath(localStorage.getItem(BASE_DIR_KEY) ?? "");
       loadGhRepos();
     }
@@ -243,26 +245,45 @@ export default function CloneDialog() {
               )}
               {ghGroups.map((g) => (
                 <div key={g.owner}>
-                  <div className="gh-owner-label">
-                    {g.personal ? "Personal" : g.owner}
+                  <div
+                    className="gh-owner-label"
+                    title="Collapse / expand"
+                    onClick={() =>
+                      setGhCollapsed((p) => ({
+                        ...p,
+                        [g.owner]: !p[g.owner],
+                      }))
+                    }
+                  >
+                    <span
+                      className={`repo-group-caret${
+                        ghCollapsed[g.owner] ? " collapsed" : ""
+                      }`}
+                    >
+                      ▾
+                    </span>
+                    <span className="gh-owner-name">
+                      {g.personal ? "Personal" : g.owner}
+                    </span>
                     <span className="gh-owner-count">
                       {g.repos.length}
                     </span>
                   </div>
-                  {g.repos.map((r) => (
-                    <button
-                      key={r.full}
-                      className={`gh-row ${
-                        selected === r.full ? "selected" : ""
-                      }`}
-                      onClick={() => setSelected(r.full)}
-                    >
-                      <span className="gh-row-icon">
-                        {r.isPrivate ? "🔒" : "📖"}
-                      </span>
-                      {r.name}
-                    </button>
-                  ))}
+                  {!ghCollapsed[g.owner] &&
+                    g.repos.map((r) => (
+                      <button
+                        key={r.full}
+                        className={`gh-row ${
+                          selected === r.full ? "selected" : ""
+                        }`}
+                        onClick={() => setSelected(r.full)}
+                      >
+                        <span className="gh-row-icon">
+                          {r.isPrivate ? "🔒" : "📖"}
+                        </span>
+                        {r.name}
+                      </button>
+                    ))}
                 </div>
               ))}
             </div>

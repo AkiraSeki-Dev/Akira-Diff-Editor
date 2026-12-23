@@ -1550,6 +1550,17 @@ body.resizing-col * {
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--color-text-tertiary);
+  cursor: pointer;
+  user-select: none;
+}
+.gh-owner-label:hover .gh-owner-name {
+  color: var(--color-text-primary);
+}
+.gh-owner-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .gh-owner-count {
   font-size: 10px;
