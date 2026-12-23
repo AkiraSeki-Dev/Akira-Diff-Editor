@@ -285,7 +285,10 @@ export default function DiffViewer({ repo, path, onRefresh }: Props) {
                   key={i}
                   className={`diff-row ${delLines.has(i + 1) ? "del" : ""}`}
                 >
-                  <span className="diff-ln">{i + 1}</span>
+                  <span className="diff-ln">
+                    {delLines.has(i + 1) && <span className="diff-mark">−</span>}
+                    {i + 1}
+                  </span>
                   <span className="diff-text">{t || " "}</span>
                 </div>
               ))}
@@ -307,7 +310,10 @@ export default function DiffViewer({ repo, path, onRefresh }: Props) {
                     flashLine === i + 1 ? "flash" : ""
                   }`}
                 >
-                  <span className="diff-ln">{i + 1}</span>
+                  <span className="diff-ln">
+                    {addLines.has(i + 1) && <span className="diff-mark">+</span>}
+                    {i + 1}
+                  </span>
                   <span className="diff-text" aria-hidden="true">
                     {t || " "}
                   </span>

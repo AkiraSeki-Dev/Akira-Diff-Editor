@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Repo as RepoT } from "../store/useAppStore";
 import { useAppStore } from "../store/useAppStore";
 import { git } from "../lib/git";
@@ -25,6 +25,41 @@ export default function ChangesView({ repo, onRefresh }: Props) {
   const [summary, setSummary] = useState("");
   const [description, setDescription] = useState("");
   const [committing, setCommitting] = useState(false);
+  const [ctxMenu, setCtxMenu] = useState<{
+    x: number;
+    y: number;
+    file: ChangedFile;
+  } | null>(null);
+
+  // Close the row context menu on any click / Escape / window blur.
+  useEffect(() => {
+    if (!ctxMenu) return;
+    const close = () => setCtxMenu(null);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+    window.addEventListener("click", close);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("blur", close);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("blur", close);
+    };
+  }, [ctxMenu]);
+
+  // Right-click on a file row: suppress the browser menu and show our own.
+  const openCtxMenu = (
+    e: React.MouseEvent,
+    file: ChangedFile,
+    hasDiscard: boolean
+  ) => {
+    e.preventDefault();
+    if (!hasDiscard) return; // SVN rows have no actions — stay quiet.
+    setCtxMenu({
+      x: Math.min(e.clientX, window.innerWidth - 190),
+      y: Math.min(e.clientY, window.innerHeight - 46),
+      file,
+    });
+  };
 
   const isSvn = repo.kind === "svn";
   const files = status?.files ?? [];
@@ -124,6 +159,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
                 onClick={() => selectFile(f.path)}
                 onUnstage={() => unstage(f.path)}
                 onDiscard={() => discard(f)}
+                onContextMenu={(e) => openCtxMenu(e, f, true)}
                 unstageLabel="Unstage"
               />
             ))}
@@ -152,6 +188,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
                 onClick={() => selectFile(f.path)}
                 onStage={isSvn ? undefined : () => stage(f.path)}
                 onDiscard={isSvn ? undefined : () => discard(f)}
+                onContextMenu={(e) => openCtxMenu(e, f, !isSvn)}
               />
             ))
           )}
@@ -195,6 +232,26 @@ export default function ChangesView({ repo, onRefresh }: Props) {
         </div>
       </div>
       )}
+
+      {ctxMenu && (
+        <div
+          className="ctx-menu"
+          style={{ top: ctxMenu.y, left: ctxMenu.x }}
+        >
+          <button
+            className="ctx-menu-item"
+            onClick={() => {
+              const f = ctxMenu.file;
+              setCtxMenu(null);
+              discard(f);
+            }}
+          >
+            {ctxMenu.file.indexStatus === "?"
+              ? "Delete file"
+              : "Discard changes"}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -207,6 +264,7 @@ function FileRow({
   onStage,
   onUnstage,
   onDiscard,
+  onContextMenu,
   unstageLabel = "Unstage",
 }: {
   file: ChangedFile;
@@ -216,6 +274,7 @@ function FileRow({
   onStage?: () => void;
   onUnstage?: () => void;
   onDiscard?: () => void;
+  onContextMenu?: (e: React.MouseEvent) => void;
   unstageLabel?: string;
 }) {
   const badge =
@@ -233,6 +292,7 @@ function FileRow({
     <div
       className={`file-row ${selected ? "selected" : ""}`}
       onClick={onClick}
+      onContextMenu={onContextMenu}
     >
       {dirty && (
         <span className="file-dirty-dot" title="Unsaved changes" />
