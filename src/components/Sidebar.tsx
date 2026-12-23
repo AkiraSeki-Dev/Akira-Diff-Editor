@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import wordmark from "../assets/akira-logo.png";
 import {
@@ -9,6 +9,7 @@ import {
 } from "../store/useAppStore";
 import { git } from "../lib/git";
 import { svn } from "../lib/svn";
+import { startColResize } from "../lib/resize";
 import PromptDialog from "./PromptDialog";
 
 // Collapsed sidebar groups (localStorage, survives restarts).
@@ -45,6 +46,8 @@ export default function Sidebar() {
   const addRepo = useAppStore((s) => s.addRepo);
   const openAliasDialog = useAppStore((s) => s.openAliasDialog);
   const setCloneDialogOpen = useAppStore((s) => s.setCloneDialogOpen);
+  const sidebarWidth = useAppStore((s) => s.sidebarWidth);
+  const setSidebarWidth = useAppStore((s) => s.setSidebarWidth);
   const showToast = useAppStore((s) => s.showToast);
   const [ctxRepo, setCtxRepo] = useState<{
     x: number;
@@ -275,7 +278,22 @@ export default function Sidebar() {
   };
 
   return (
-    <aside className="sidebar">
+    <aside
+      className="sidebar"
+      style={{ "--sidebar-w": `${sidebarWidth}px` } as CSSProperties}
+    >
+      <div
+        className="pane-resizer sidebar-resizer"
+        title="Drag to resize"
+        onMouseDown={(e) =>
+          startColResize(e, {
+            min: 180,
+            max: 480,
+            get: () => sidebarWidth,
+            set: setSidebarWidth,
+          })
+        }
+      />
       <div className="sidebar-brand">
         <img src={wordmark} alt="AKIRA" className="brand-wordmark" />
         <span className="brand-tag">GITHUB DESKTOP</span>

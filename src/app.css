@@ -55,12 +55,23 @@
 /* ---------- Sidebar ---------- */
 
 .sidebar {
-  width: 260px;
+  width: var(--sidebar-w, 260px);
   flex-shrink: 0;
+  position: relative;
   display: flex;
   flex-direction: column;
   background: var(--color-surface);
   border-right: 1px solid var(--color-border);
+}
+/* The sidebar's right edge IS the drag handle. */
+.sidebar-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: -3px;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 20;
 }
 
 .sidebar-brand {
@@ -105,6 +116,8 @@
 .repo-list {
   flex: 1;
   overflow-y: auto;
+  /* No horizontal scrollbar — long names truncate (label has ellipsis). */
+  overflow-x: hidden;
   display: flex;
   flex-direction: column;
   gap: 2px;

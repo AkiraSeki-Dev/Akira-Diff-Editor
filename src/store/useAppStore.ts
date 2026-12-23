@@ -78,6 +78,8 @@ interface AppState {
   repos: Repo[];
   activeRepoId: string | null;
   activeTab: Tab;
+  /** Sidebar width in px (drag the right edge to resize). */
+  sidebarWidth: number;
   /** Left pane width in px (Changes list / History columns). */
   leftWidth: number;
   /** History tab: commit-list column width in px. */
@@ -128,6 +130,7 @@ interface AppState {
   openAliasDialog: (id: string) => void;
   closeAliasDialog: () => void;
   setTab: (tab: Tab) => void;
+  setSidebarWidth: (w: number) => void;
   setLeftWidth: (w: number) => void;
   setHistListWidth: (w: number) => void;
   setStatus: (s: RepoStatus | null) => void;
@@ -156,6 +159,7 @@ export const useAppStore = create<AppState>((set) => ({
   repos: [],
   activeRepoId: null,
   activeTab: "changes",
+  sidebarWidth: 260,
   leftWidth: 420,
   histListWidth: 200,
   status: null,
@@ -262,6 +266,7 @@ export const useAppStore = create<AppState>((set) => ({
   openAliasDialog: (id) => set({ aliasDialogRepoId: id }),
   closeAliasDialog: () => set({ aliasDialogRepoId: null }),
   setTab: (tab) => set({ activeTab: tab }),
+  setSidebarWidth: (w) => set({ sidebarWidth: w }),
   setLeftWidth: (w) => set({ leftWidth: w }),
   setHistListWidth: (w) => set({ histListWidth: w }),
   setStatus: (s) => set({ status: s }),
