@@ -10,9 +10,6 @@ export default function Welcome() {
   const addRepo = useAppStore((s) => s.addRepo);
   const selectRepo = useAppStore((s) => s.selectRepo);
   const setCloneDialogOpen = useAppStore((s) => s.setCloneDialogOpen);
-  // Shared with RepoView: pick a tab here and the opened repo starts on it.
-  const activeTab = useAppStore((s) => s.activeTab);
-  const setTab = useAppStore((s) => s.setTab);
   const [info, setInfo] = useState<{ name: string; version: string } | null>(
     null
   );
@@ -46,23 +43,6 @@ export default function Welcome() {
 
   return (
     <div className="welcome-view">
-      {/* Same tab row as the repo view, so the pick carries over. */}
-      <div className="tabs">
-        <button
-          className={`tab ${activeTab === "changes" ? "active" : ""}`}
-          onClick={() => setTab("changes")}
-        >
-          Changes
-        </button>
-        <span className="tab-divider" />
-        <button
-          className={`tab ${activeTab === "history" ? "active" : ""}`}
-          onClick={() => setTab("history")}
-        >
-          History
-        </button>
-      </div>
-
       <div className="welcome">
         <img src={wordmark} alt="AKIRA" className="welcome-wordmark" />
         <div className="welcome-sub">GITHUB DESKTOP</div>
