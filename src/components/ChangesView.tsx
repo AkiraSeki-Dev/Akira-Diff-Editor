@@ -27,6 +27,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
   const [summary, setSummary] = useState("");
   const [description, setDescription] = useState("");
   const [committing, setCommitting] = useState(false);
+  const [filter, setFilter] = useState("");
   const [ctxMenu, setCtxMenu] = useState<{
     x: number;
     y: number;
@@ -97,6 +98,12 @@ export default function ChangesView({ repo, onRefresh }: Props) {
         (f) =>
           f.worktreeStatus !== " " || f.indexStatus === "?" || isConflict(f)
       );
+
+  // Filter box (top of the pane): case-insensitive path substring.
+  const q = filter.trim().toLowerCase();
+  const matches = (p: string) => q === "" || p.toLowerCase().includes(q);
+  const stagedShown = staged.filter((f) => matches(f.path));
+  const unstagedShown = unstaged.filter((f) => matches(f.path));
 
   const act = async (label: string, fn: () => Promise<unknown>) => {
     setBusy(label);
@@ -200,13 +207,30 @@ export default function ChangesView({ repo, onRefresh }: Props) {
           Could not read repo status: {statusError}
         </div>
       )}
+      <div className="changes-filter-bar">
+        <div className="filter-input-row">
+          <span className="filter-icon" title="Filter files by path">
+            ≡ <span className="filter-caret">▾</span>
+          </span>
+          <input
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            placeholder="Filter"
+            spellCheck={false}
+          />
+        </div>
+        <div className="filter-count">
+          <span className="filter-count-check">✓</span>
+          {files.length} changed file{files.length === 1 ? "" : "s"}
+        </div>
+      </div>
       <div className="changes-list">
-        {staged.length > 0 && (
+        {stagedShown.length > 0 && (
           <section>
             <div className="changes-section-label">
-              Staged changes · {staged.length}
+              Staged changes · {stagedShown.length}
             </div>
-            {staged.map((f) => (
+            {stagedShown.map((f) => (
               <FileRow
                 key={f.path}
                 file={f}
@@ -226,17 +250,21 @@ export default function ChangesView({ repo, onRefresh }: Props) {
         <section>
           <div className="changes-section-label">
             {isSvn
-              ? `SVN changes · ${unstaged.length}`
-              : `Not staged for commit · ${unstaged.length}`}
+              ? `SVN changes · ${unstagedShown.length}`
+              : `Not staged for commit · ${unstagedShown.length}`}
           </div>
-          {unstaged.length === 0 && staged.length === 0 ? (
+          {files.length === 0 ? (
             <div className="changes-empty">
               You have no changes.
               <br />
               Nice and clean.
             </div>
+          ) : stagedShown.length === 0 && unstagedShown.length === 0 ? (
+            <div className="changes-empty">
+              No files match “{filter.trim()}”.
+            </div>
           ) : (
-            unstaged.map((f) => (
+            unstagedShown.map((f) => (
               <FileRow
                 key={f.path}
                 file={f}
