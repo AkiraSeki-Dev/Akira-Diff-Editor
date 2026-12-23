@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Repo } from "../store/useAppStore";
 import { useAppStore } from "../store/useAppStore";
 import { git, type UpstreamDiff, type RepoStatus } from "../lib/git";
@@ -458,6 +458,16 @@ export default function RepoView({ repo }: { repo: Repo }) {
     </div>
   );
 
+  // Stable object identity so DiffViewer's load effect doesn't re-run on
+  // every re-render (e.g. divider drag) — it would refetch and flicker.
+  const historyCommitRef = useMemo(
+    () =>
+      historyCommit
+        ? { hash: historyCommit.hash }
+        : undefined,
+    [historyCommit?.hash]
+  );
+
   const startLeftResize = (e: React.MouseEvent) => {
     // Parent is the .repo-body row; keep at least 420px for the diff pane.
     const body = e.currentTarget.parentElement;
@@ -635,7 +645,7 @@ export default function RepoView({ repo }: { repo: Repo }) {
                 repo={repo}
                 path={historyFile}
                 onRefresh={refresh}
-                commit={{ hash: historyCommit.hash }}
+                commit={historyCommitRef}
               />
             ) : (
               <div className="diff-placeholder">
