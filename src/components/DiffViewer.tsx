@@ -410,17 +410,20 @@ export default function DiffViewer({ repo, path, onRefresh }: Props) {
             <div className="diff-rows">
               {oldLines.map((t, i) => {
                 const isDel = delLines.has(i + 1);
+                const isSel = selDel.has(i + 1);
                 return (
-                  <div key={i} className={`diff-row ${isDel ? "del" : ""}`}>
-                    {isDel && (
-                      <input
-                        type="checkbox"
-                        className="diff-cb"
-                        checked={selDel.has(i + 1)}
-                        onChange={() => toggleSel("del", i + 1)}
-                        title="Discard this deletion (restore the line)"
-                      />
-                    )}
+                  <div
+                    key={i}
+                    className={`diff-row ${isDel ? "del clickable" : ""} ${
+                      isSel ? "sel" : ""
+                    }`}
+                    onClick={isDel ? () => toggleSel("del", i + 1) : undefined}
+                    title={
+                      isDel
+                        ? "Click to select — discarding restores this line"
+                        : undefined
+                    }
+                  >
                     <span className="diff-ln">{i + 1}</span>
                     <span className="diff-text">
                       {isDel ? "- " : "  "}
@@ -442,23 +445,27 @@ export default function DiffViewer({ repo, path, onRefresh }: Props) {
             >
               {newLines.map((t, i) => {
                 const isAdd = addLines.has(i + 1);
+                const isSel = selAdd.has(i + 1);
                 return (
                   <div
                     key={i}
                     className={`diff-row ${isAdd ? "add" : ""} ${
                       flashLine === i + 1 ? "flash" : ""
-                    }`}
+                    } ${isSel ? "sel" : ""}`}
                   >
-                    {isAdd && (
-                      <input
-                        type="checkbox"
-                        className="diff-cb"
-                        checked={selAdd.has(i + 1)}
-                        onChange={() => toggleSel("add", i + 1)}
-                        title="Discard this addition (remove the line)"
-                      />
-                    )}
-                    <span className="diff-ln">{i + 1}</span>
+                    <span
+                      className={`diff-ln ${isAdd ? "ln-click" : ""}`}
+                      onClick={
+                        isAdd ? () => toggleSel("add", i + 1) : undefined
+                      }
+                      title={
+                        isAdd
+                          ? "Click to select — discarding removes this line"
+                          : undefined
+                      }
+                    >
+                      {i + 1}
+                    </span>
                     <span className="diff-text" aria-hidden="true">
                       {isAdd ? "+ " : "  "}
                       {t}

@@ -844,6 +844,13 @@
 .diff-row.del {
   background: rgba(248, 81, 73, 0.16);
 }
+/* Full-width bar: tint the gutter to match, like GitHub's diff view. */
+.diff-row.add .diff-ln {
+  background: rgba(46, 160, 67, 0.16);
+}
+.diff-row.del .diff-ln {
+  background: rgba(248, 81, 73, 0.16);
+}
 .diff-ln {
   width: 56px;
   flex-shrink: 0;
@@ -855,20 +862,26 @@
   user-select: none;
   background: var(--color-surface);
 }
-/* Per-line discard checkbox, sits in the left part of the gutter. */
-.diff-cb {
-  position: absolute;
-  left: 6px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 13px;
-  height: 13px;
-  margin: 0;
-  accent-color: var(--color-accent);
+/* Clickable changed rows (line selection for discard). */
+.diff-row.clickable {
   cursor: pointer;
-  /* The right pane's ghost layer is pointer-events:none — re-enable here. */
+}
+/* The right pane's ghost layer is pointer-events:none — the line-number
+   gutter of added lines re-enables it so lines can be selected there too. */
+.diff-ln.ln-click {
   pointer-events: auto;
-  z-index: 2;
+  cursor: pointer;
+  user-select: none;
+}
+/* Full-width bar for selected lines (GitHub-style), overrides the add/del tint. */
+.diff-row.sel {
+  background: color-mix(in srgb, var(--color-accent) 30%, transparent);
+}
+.diff-row.sel .diff-ln {
+  background: transparent;
+}
+.diff-row.sel .diff-text {
+  color: var(--color-text-primary);
 }
 .diff-text {
   white-space: pre;
