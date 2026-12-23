@@ -1,5 +1,11 @@
 import { create } from "zustand";
-import type { RepoStatus, DiffLine, Commit, CommitFile } from "../lib/git";
+import type {
+  RepoStatus,
+  DiffLine,
+  Commit,
+  CommitFile,
+  MergeStatus,
+} from "../lib/git";
 import { git } from "../lib/git";
 
 /**
@@ -72,6 +78,8 @@ interface AppState {
   activeTab: Tab;
   status: RepoStatus | null;
   statusError: string | null;
+  /** In-progress git merge (conflicts to resolve), git repos only. */
+  merge: MergeStatus | null;
   /** Bumped on every repo selection so the view re-fetches status. */
   refreshNonce: number;
   selectedFile: string | null;
@@ -116,6 +124,7 @@ interface AppState {
   setTab: (tab: Tab) => void;
   setStatus: (s: RepoStatus | null) => void;
   setStatusError: (e: string | null) => void;
+  setMerge: (m: MergeStatus | null) => void;
   setSelectedFile: (p: string | null) => void;
   setDirtyFile: (p: string | null) => void;
   setHistoryCommit: (c: Commit | null) => void;
@@ -141,6 +150,7 @@ export const useAppStore = create<AppState>((set) => ({
   activeTab: "changes",
   status: null,
   statusError: null,
+  merge: null,
   refreshNonce: 0,
   selectedFile: null,
   diff: [],
@@ -207,6 +217,7 @@ export const useAppStore = create<AppState>((set) => ({
       activeTab: "changes",
       status: null,
       statusError: null,
+      merge: null,
       refreshNonce: s.refreshNonce + 1,
       selectedFile: null,
       diff: [],
@@ -243,6 +254,7 @@ export const useAppStore = create<AppState>((set) => ({
   setTab: (tab) => set({ activeTab: tab }),
   setStatus: (s) => set({ status: s }),
   setStatusError: (e) => set({ statusError: e }),
+  setMerge: (m) => set({ merge: m }),
   setSelectedFile: (p) => set({ selectedFile: p, diff: [], dirtyFile: null }),
   setDirtyFile: (p) => set({ dirtyFile: p }),
   setHistoryCommit: (c) =>

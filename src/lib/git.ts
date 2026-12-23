@@ -33,6 +33,12 @@ export interface UpstreamDiff {
   files: number;
 }
 
+export interface MergeStatus {
+  inMerge: boolean;
+  /** Unmerged (conflicted) paths. */
+  conflicts: string[];
+}
+
 export interface Commit {
   hash: string;
   shortHash: string;
@@ -68,6 +74,13 @@ export const git = {
   push: (repo: string) => invoke<string>("repo_push", { repo }),
   pull: (repo: string) => invoke<string>("repo_pull", { repo }),
   fetch: (repo: string) => invoke<string>("repo_fetch", { repo }),
+  mergeStatus: (repo: string) =>
+    invoke<MergeStatus>("repo_merge_status", { repo }),
+  /** Stages the file as resolved; returns conflict markers still present. */
+  resolveConflict: (repo: string, path: string) =>
+    invoke<number>("repo_resolve_conflict", { repo, path }),
+  finishMerge: (repo: string) => invoke<string>("repo_finish_merge", { repo }),
+  abortMerge: (repo: string) => invoke<string>("repo_abort_merge", { repo }),
   upstreamDiff: (repo: string) =>
     invoke<UpstreamDiff>("repo_upstream_diff", { repo }),
   log: (repo: string, limit = 50) => invoke<Commit[]>("repo_log", { repo, limit }),

@@ -22,6 +22,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
   const showToast = useAppStore((s) => s.showToast);
   const setBusy = useAppStore((s) => s.setBusy);
   const busy = useAppStore((s) => s.busy);
+  const merge = useAppStore((s) => s.merge);
 
   const [summary, setSummary] = useState("");
   const [description, setDescription] = useState("");
@@ -32,6 +33,8 @@ export default function ChangesView({ repo, onRefresh }: Props) {
     file: ChangedFile;
     /** SVN rows have no git actions (discard/stage). */
     hasDiscard: boolean;
+    /** Unmerged file — the menu offers "Mark conflict resolved" instead. */
+    conflict: boolean;
   } | null>(null);
 
   // Close the row context menu on any click / Escape / window blur.
@@ -53,7 +56,8 @@ export default function ChangesView({ repo, onRefresh }: Props) {
   const openCtxMenu = (
     e: React.MouseEvent,
     file: ChangedFile,
-    hasDiscard: boolean
+    hasDiscard: boolean,
+    conflict: boolean
   ) => {
     e.preventDefault();
     setCtxMenu({
@@ -61,6 +65,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
       y: Math.min(e.clientY, window.innerHeight - 46),
       file,
       hasDiscard,
+      conflict,
     });
   };
 
@@ -76,12 +81,22 @@ export default function ChangesView({ repo, onRefresh }: Props) {
 
   const isSvn = repo.kind === "svn";
   const files = status?.files ?? [];
+  // Unmerged files (U in either slot) are merge conflicts — they get their
+  // own badge and actions, and don't count as "staged".
+  const isConflict = (f: ChangedFile) =>
+    f.indexStatus === "U" || f.worktreeStatus === "U";
   const staged = isSvn
     ? []
-    : files.filter((f) => f.indexStatus !== " " && f.indexStatus !== "?");
+    : files.filter(
+        (f) =>
+          f.indexStatus !== " " && f.indexStatus !== "?" && !isConflict(f)
+      );
   const unstaged = isSvn
     ? files
-    : files.filter((f) => f.worktreeStatus !== " " || f.indexStatus === "?");
+    : files.filter(
+        (f) =>
+          f.worktreeStatus !== " " || f.indexStatus === "?" || isConflict(f)
+      );
 
   const act = async (label: string, fn: () => Promise<unknown>) => {
     setBusy(label);
@@ -141,13 +156,42 @@ export default function ChangesView({ repo, onRefresh }: Props) {
     }
   };
 
-  // Push is separate on purpose — commit several times, then push once
-  // so the remote (and Discord) sees one batch, not one ping per commit.
-  const push = () =>
-    act("Pushing", async () => {
-      await git.push(repo.path);
-      showToast("Pushed to origin");
+  // Merge conflict: stage the file as resolved — but only if the markers
+  // are gone; otherwise we tell the user how many are left.
+  const resolveConflict = async (f: ChangedFile) => {
+    setBusy("Checking for conflict markers…");
+    try {
+      const markers = await git.resolveConflict(repo.path, f.path);
+      if (markers > 0) {
+        showToast(
+          `Still has ${markers} conflict marker line(s) — remove them and try again`
+        );
+      } else {
+        showToast(`Resolved ${f.path}`);
+      }
+      onRefresh();
+    } catch (e) {
+      showToast(`Resolve failed: ${String(e)}`);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const finishMerge = () =>
+    act("Completing merge", async () => {
+      await git.finishMerge(repo.path);
+      showToast("Merge committed");
     });
+
+  const abortMerge = () => {
+    if (
+      !window.confirm(
+        "Abort the merge? All merged changes are discarded and your commits stay local."
+      )
+    )
+      return;
+    act("Aborting merge", () => git.abortMerge(repo.path));
+  };
 
   return (
     <div className="changes">
@@ -172,7 +216,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
                 onDoubleClick={() => openFile(f)}
                 onUnstage={() => unstage(f.path)}
                 onDiscard={() => discard(f)}
-                onContextMenu={(e) => openCtxMenu(e, f, true)}
+                onContextMenu={(e) => openCtxMenu(e, f, true, false)}
                 unstageLabel="Unstage"
               />
             ))}
@@ -200,9 +244,9 @@ export default function ChangesView({ repo, onRefresh }: Props) {
                 dirty={dirtyFile === f.path}
                 onClick={() => selectFile(f.path)}
                 onDoubleClick={() => openFile(f)}
-                onStage={isSvn ? undefined : () => stage(f.path)}
-                onDiscard={isSvn ? undefined : () => discard(f)}
-                onContextMenu={(e) => openCtxMenu(e, f, !isSvn)}
+                onStage={isSvn || isConflict(f) ? undefined : () => stage(f.path)}
+                onDiscard={isSvn || isConflict(f) ? undefined : () => discard(f)}
+                onContextMenu={(e) => openCtxMenu(e, f, !isSvn, isConflict(f))}
               />
             ))
           )}
@@ -214,45 +258,61 @@ export default function ChangesView({ repo, onRefresh }: Props) {
           SVN working copy — commit through the engine. Update folders from
           the header, and save your file edits here.
         </div>
-      ) : (
-      <div className="commit-panel">
-        <input
-          className="commit-summary"
-          value={summary}
-          onChange={(e) => setSummary(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && commit()}
-          placeholder={`Summary (required) — commit ${staged.length} staged file${staged.length === 1 ? "" : "s"}`}
-        />
-        <textarea
-          className="commit-message"
-          rows={2}
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-          placeholder="Description (optional)"
-        />
-        <div className="commit-panel-actions">
-          <span className="commit-hint">
-            {staged.length === 0
-              ? "Stage changes to commit"
-              : `${staged.length} staged`}
-          </span>
-          <button
-            className="btn btn-ghost"
-            onClick={push}
-            disabled={(status?.ahead ?? 0) === 0 || busy !== null}
-            title="Push local commits to origin"
-          >
-            Push origin{status && status.ahead > 0 ? ` · ${status.ahead} ahead` : ""}
-          </button>
-          <button
-            className="btn btn-primary"
-            onClick={commit}
-            disabled={committing}
-          >
-            {committing ? "Committing…" : "Commit"}
-          </button>
+      ) : merge?.inMerge ? (
+        <div className="merge-panel">
+          <div className="merge-title">
+            Merging origin · {merge.conflicts.length} unresolved conflict
+            {merge.conflicts.length === 1 ? "" : "s"}
+          </div>
+          <div className="merge-hint">
+            Open a red-marked file (double-click), remove the &lt;&lt;&lt;&lt;&lt;&lt; /
+            ====== / &gt;&gt;&gt;&gt;&gt;&gt; markers, save, then right-click the row →
+            “Mark conflict resolved”.
+          </div>
+          <div className="merge-actions">
+            <button className="btn btn-ghost" onClick={abortMerge}>
+              Abort merge
+            </button>
+            <button
+              className="btn btn-primary"
+              onClick={finishMerge}
+              disabled={merge.conflicts.length > 0 || busy !== null}
+            >
+              Complete merge
+            </button>
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="commit-panel">
+          <input
+            className="commit-summary"
+            value={summary}
+            onChange={(e) => setSummary(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && commit()}
+            placeholder={`Summary (required) — commit ${staged.length} staged file${staged.length === 1 ? "" : "s"}`}
+          />
+          <textarea
+            className="commit-message"
+            rows={2}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="Description (optional)"
+          />
+          <div className="commit-panel-actions">
+            <span className="commit-hint">
+              {staged.length === 0
+                ? "Stage changes to commit"
+                : `${staged.length} staged`}
+            </span>
+            <button
+              className="btn btn-primary"
+              onClick={commit}
+              disabled={committing}
+            >
+              {committing ? "Committing…" : "Commit"}
+            </button>
+          </div>
+        </div>
       )}
 
       {ctxMenu && (
@@ -288,22 +348,37 @@ export default function ChangesView({ repo, onRefresh }: Props) {
               >
                 Open in File Explorer
               </button>
-              {ctxMenu.hasDiscard && <div className="ctx-menu-sep" />}
+              {ctxMenu.hasDiscard && !ctxMenu.conflict && (
+              <div className="ctx-menu-sep" />
+            )}
             </>
           )}
-          {ctxMenu.hasDiscard && (
+          {ctxMenu.conflict ? (
             <button
               className="ctx-menu-item"
               onClick={() => {
                 const f = ctxMenu.file;
                 setCtxMenu(null);
-                discard(f);
+                resolveConflict(f);
               }}
             >
-              {ctxMenu.file.indexStatus === "?"
-                ? "Delete file"
-                : "Discard changes"}
+              Mark conflict resolved
             </button>
+          ) : (
+            ctxMenu.hasDiscard && (
+              <button
+                className="ctx-menu-item"
+                onClick={() => {
+                  const f = ctxMenu.file;
+                  setCtxMenu(null);
+                  discard(f);
+                }}
+              >
+                {ctxMenu.file.indexStatus === "?"
+                  ? "Delete file"
+                  : "Discard changes"}
+              </button>
+            )
           )}
         </div>
       )}
@@ -334,8 +409,11 @@ function FileRow({
   onContextMenu?: (e: React.MouseEvent) => void;
   unstageLabel?: string;
 }) {
-  const badge =
-    file.indexStatus === "?"
+  // Unmerged slots ('U') mean a merge conflict — red C badge.
+  const conflict = file.indexStatus === "U" || file.worktreeStatus === "U";
+  const badge = conflict
+    ? "C"
+    : file.indexStatus === "?"
       ? "U"
       : file.indexStatus !== " "
         ? file.indexStatus
@@ -347,8 +425,12 @@ function FileRow({
 
   return (
     <div
-      className={`file-row ${selected ? "selected" : ""}`}
-      title="Double-click to open in its default app"
+      className={`file-row ${selected ? "selected" : ""}${conflict ? " conflict" : ""}`}
+      title={
+        conflict
+          ? "Merge conflict — double-click to open in its default app"
+          : "Double-click to open in its default app"
+      }
       onClick={onClick}
       onDoubleClick={onDoubleClick}
       onContextMenu={onContextMenu}
@@ -385,7 +467,9 @@ function FileRow({
             D
           </button>
         )}
-        <span className="file-badge">{badge}</span>
+        <span className={`file-badge${conflict ? " conflict" : ""}`}>
+          {badge}
+        </span>
       </span>
     </div>
   );

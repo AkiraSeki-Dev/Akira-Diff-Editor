@@ -29,6 +29,7 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
   const status = useAppStore((s) => s.status);
   const setDirtyFile = useAppStore((s) => s.setDirtyFile);
   const showToast = useAppStore((s) => s.showToast);
+  const merge = useAppStore((s) => s.merge);
 
   const isSvn = repo.kind === "svn";
   const file = status?.files.find((f) => f.path === path);
@@ -74,10 +75,13 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
   const syncing = useRef(false);
 
   const isImage = isImagePath(path);
+  // A conflicted file gets a guidance pane instead of a (combined) diff.
+  const isConflict =
+    !commit && (merge?.conflicts.includes(path) ?? false);
 
   const load = useCallback(async () => {
     // Binary files don't go through the text diff pipeline.
-    if (isImage) {
+    if (isImage || isConflict) {
       setLoaded(true);
       return;
     }
@@ -143,7 +147,7 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     } finally {
       setLoaded(true);
     }
-  }, [commit, repo.path, path, isSvn, isStaged, isUntracked, isImage, showToast, setDirtyFile]);
+  }, [commit, repo.path, path, isSvn, isStaged, isUntracked, isImage, isConflict, showToast, setDirtyFile]);
 
   useEffect(() => {
     setLoaded(false);
@@ -382,6 +386,34 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
       showToast(`Discard failed: ${String(e)}`);
     }
   };
+
+  // A merge-conflicted file: guide the user through resolving it.
+  if (isConflict) {
+    return (
+      <div className="diff-view">
+        <div className="diff-view-header">
+          <span className="diff-view-path">{path}</span>
+          <span className="diff-view-mode">Merge conflict</span>
+        </div>
+        <div className="diff-conflict">
+          <div className="diff-conflict-title">
+            This file has merge conflicts
+          </div>
+          <p>
+            Git couldn&apos;t merge this file automatically. Double-click the
+            file row on the left to open it in your editor, remove the{" "}
+            <code>&lt;&lt;&lt;&lt;&lt;&lt;&lt; / ======= / &gt;&gt;&gt;&gt;&gt;&gt;&gt;</code>{" "}
+            markers (keeping the code you want), save — then right-click the
+            row → <b>Mark conflict resolved</b>.
+          </p>
+          <p>
+            The app re-checks the file for leftover markers before it accepts
+            the file as resolved.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   // Image files get the 2-up preview instead of the text diff.
   if (isImage) {

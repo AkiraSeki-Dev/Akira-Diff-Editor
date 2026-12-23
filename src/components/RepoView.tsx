@@ -20,6 +20,8 @@ export default function RepoView({ repo }: { repo: Repo }) {
   const status = useAppStore((s) => s.status);
   const setStatus = useAppStore((s) => s.setStatus);
   const setStatusError = useAppStore((s) => s.setStatusError);
+  const merge = useAppStore((s) => s.merge);
+  const setMerge = useAppStore((s) => s.setMerge);
   const refreshNonce = useAppStore((s) => s.refreshNonce);
   const selectedFile = useAppStore((s) => s.selectedFile);
   const historyCommit = useAppStore((s) => s.historyCommit);
@@ -74,16 +76,22 @@ export default function RepoView({ repo }: { repo: Repo }) {
       }
       setStatus(st);
       setStatusError(null);
-      // If the remote is ahead, work out what a pull would bring in.
-      // SVN has no upstream in this view — skip.
-      if (!isSvn && st.behind > 0) {
-        try {
-          setUpstreamDiff(await git.upstreamDiff(repo.path));
-        } catch {
+      // Git: track any in-progress merge, and if the remote is ahead,
+      // work out what a pull would bring in. SVN has no upstream — skip.
+      if (isSvn) {
+        setMerge(null);
+        setUpstreamDiff(null);
+      } else {
+        setMerge(await git.mergeStatus(repo.path).catch(() => null));
+        if (st.behind > 0) {
+          try {
+            setUpstreamDiff(await git.upstreamDiff(repo.path));
+          } catch {
+            setUpstreamDiff(null);
+          }
+        } else {
           setUpstreamDiff(null);
         }
-      } else {
-        setUpstreamDiff(null);
       }
     } catch (e) {
       setStatusError(String(e));
@@ -160,16 +168,47 @@ export default function RepoView({ repo }: { repo: Repo }) {
     }
   };
 
+  // Pull may fail because of conflicts — that is expected, not an error:
+  // the merge is then in progress and the Changes tab shows what's wrong.
   const doPull = async () => {
     setBusy("Pulling…");
     try {
-      await git.pull(repo.path);
+      await git.pull(repo.path).catch(() => null);
+      const ms = await git.mergeStatus(repo.path);
+      setMerge(ms);
       setUpstreamDiff(null);
       setLastSynced(Date.now());
-      showToast("Pulled");
+      if (ms.inMerge && ms.conflicts.length > 0) {
+        setTab("changes");
+        showToast(
+          `Pull finished with ${ms.conflicts.length} conflict${
+            ms.conflicts.length === 1 ? "" : "s"
+          } — resolve them in Changes`
+        );
+      } else if (ms.inMerge) {
+        setTab("changes");
+        showToast("Merging — finish or abort it in Changes");
+      } else {
+        showToast("Pulled");
+      }
       await refresh();
     } catch (e) {
       showToast(`Pull failed: ${String(e)}`);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  // Push is separate from commit on purpose — batch several commits,
+  // then push once so the remote (and Discord) sees one batch.
+  const doPush = async () => {
+    setBusy("Pushing…");
+    try {
+      await git.push(repo.path);
+      showToast("Pushed to origin");
+      await refresh();
+    } catch (e) {
+      showToast(`Push failed: ${String(e)}`);
     } finally {
       setBusy(null);
     }
@@ -351,36 +390,64 @@ export default function RepoView({ repo }: { repo: Repo }) {
           <span className="header-divider" />
           <button
             className="header-btn"
-            onClick={upstreamDiff ? doPull : doFetch}
+            onClick={doFetch}
             disabled={busy !== null}
+            title={
+              lastSynced === null
+                ? "Fetch from origin"
+                : `Fetch from origin (last fetched ${timeAgo(lastSynced)})`
+            }
+          >
+            <span className="hb-icon">⟳</span>
+            <span className="hb-text">
+              <span className="hb-strong">Fetch origin</span>
+              <span className="hb-weak">
+                {lastSynced === null
+                  ? "Not fetched yet"
+                  : `Last fetched ${timeAgo(lastSynced)}`}
+              </span>
+            </span>
+          </button>
+          <button
+            className="header-btn"
+            onClick={doPull}
+            disabled={
+              busy !== null ||
+              (status?.behind ?? 0) === 0 ||
+              (merge?.inMerge ?? false)
+            }
             title={
               upstreamDiff
                 ? `Pull from origin (${upstreamDiff.files} file${
                     upstreamDiff.files === 1 ? "" : "s"
                   } changed)`
-                : lastSynced === null
-                  ? "Fetch from origin"
-                  : `Fetch from origin (last fetched ${timeAgo(lastSynced)})`
+                : "Pull from origin"
             }
           >
-            <span className="hb-icon">{upstreamDiff ? "↓" : "⟳"}</span>
+            <span className="hb-icon">↓</span>
             <span className="hb-text">
-              <span className="hb-strong">
-                {upstreamDiff ? "Pull origin" : "Fetch origin"}
+              <span className="hb-strong">Pull origin</span>
+              <span className="hb-weak">
+                {status && status.behind > 0
+                  ? `${status.behind} behind`
+                  : "Up to date"}
               </span>
-              {upstreamDiff ? (
-                <span className="hb-weak">
-                  <span className="stat-add">+{upstreamDiff.added}</span>{" "}
-                  <span className="stat-del">−{upstreamDiff.removed}</span>{" "}
-                  files
-                </span>
-              ) : (
-                <span className="hb-weak">
-                  {lastSynced === null
-                    ? "Not fetched yet"
-                    : `Last fetched ${timeAgo(lastSynced)}`}
-                </span>
-              )}
+            </span>
+          </button>
+          <button
+            className="header-btn"
+            onClick={doPush}
+            disabled={busy !== null || (status?.ahead ?? 0) === 0}
+            title="Push local commits to origin"
+          >
+            <span className="hb-icon">↑</span>
+            <span className="hb-text">
+              <span className="hb-strong">Push origin</span>
+              <span className="hb-weak">
+                {status && status.ahead > 0
+                  ? `${status.ahead} ahead`
+                  : "Up to date"}
+              </span>
             </span>
           </button>
         </div>

@@ -875,8 +875,101 @@ pub(crate) async fn repo_pull(repo: String) -> Result<String, String> {
 }
 
 fn repo_pull_sync(repo: String) -> Result<String, String> {
-    let out = run_git(Some(&repo), &[arg("pull"), arg("--ff-only")])?;
-    Ok(out.trim().to_string())
+    match run_git(Some(&repo), &[arg("pull"), arg("--ff-only")]) {
+        Ok(out) => Ok(out.trim().to_string()),
+        Err(_) => {
+            // Diverged histories — do a real merge. On conflict the
+            // command errors but the working tree stays in a merge
+            // state; `repo_merge_status` then reports the conflicts.
+            let out = run_git(Some(&repo), &[arg("pull")])?;
+            Ok(out.trim().to_string())
+        }
+    }
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct MergeStatus {
+    pub in_merge: bool,
+    /// Unmerged paths, e.g. "src/foo.rs".
+    pub conflicts: Vec<String>,
+}
+
+#[tauri::command]
+pub(crate) async fn repo_merge_status(repo: String) -> Result<MergeStatus, String> {
+    block(move || repo_merge_status_sync(repo)).await
+}
+
+fn repo_merge_status_sync(repo: String) -> Result<MergeStatus, String> {
+    let in_merge = run_git(
+        Some(&repo),
+        &[arg("rev-parse"), arg("-q"), arg("--verify"), arg("MERGE_HEAD")],
+    )
+    .is_ok();
+    let mut conflicts = Vec::new();
+    if in_merge {
+        if let Ok(out) = run_git(
+            Some(&repo),
+            &[arg("diff"), arg("--name-only"), arg("--diff-filter=U")],
+        ) {
+            for line in out.lines() {
+                if !line.is_empty() {
+                    conflicts.push(line.trim_matches('"').to_string());
+                }
+            }
+        }
+    }
+    Ok(MergeStatus { in_merge, conflicts })
+}
+
+/// Stage a conflicted file as resolved — but only once it is clean.
+/// Returns the number of conflict-marker lines still in the file
+/// (the file is NOT staged when that is > 0).
+#[tauri::command]
+pub(crate) async fn repo_resolve_conflict(
+    repo: String,
+    path: String,
+) -> Result<u32, String> {
+    block(move || repo_resolve_conflict_sync(repo, path)).await
+}
+
+fn repo_resolve_conflict_sync(repo: String, path: String) -> Result<u32, String> {
+    let full = std::path::Path::new(&repo).join(&path);
+    let content = std::fs::read_to_string(&full)
+        .map_err(|e| format!("cannot read {}: {e}", full.display()))?;
+    let markers = content
+        .lines()
+        .filter(|l| {
+            let t = l.trim_start();
+            t.starts_with("<<<<<<<")
+                || t.starts_with("=======")
+                || t.starts_with(">>>>>>>")
+        })
+        .count() as u32;
+    if markers > 0 {
+        return Ok(markers);
+    }
+    run_git(Some(&repo), &[arg("add"), arg("--"), arg(&path)])?;
+    Ok(0)
+}
+
+/// Finalize the in-progress merge with its default message.
+#[tauri::command]
+pub(crate) async fn repo_finish_merge(repo: String) -> Result<String, String> {
+    block(move || {
+        run_git(Some(&repo), &[arg("commit"), arg("--no-edit")])
+            .map(|o| o.trim().to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn repo_abort_merge(repo: String) -> Result<String, String> {
+    block(move || {
+        run_git(Some(&repo), &[arg("merge"), arg("--abort")])
+            .map(|o| o.trim().to_string())
+    })
+    .await
 }
 
 #[tauri::command]
