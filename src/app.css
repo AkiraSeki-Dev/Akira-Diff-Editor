@@ -955,10 +955,36 @@ body.resizing-col * {
   background: rgba(255, 34, 0, 0.14);
 }
 .file-path {
+  flex: 1;
+  min-width: 0;
   font-size: 13px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* Commit tick: checked = included in the commit. */
+.file-check {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--color-border-secondary);
+  border-radius: 4px;
+  font-size: 10px;
+  line-height: 1;
+  color: #fff;
+  cursor: pointer;
+  background: transparent;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.file-check:hover {
+  border-color: var(--color-accent, #ff2200);
+}
+.file-check.on {
+  background: var(--color-accent, #ff2200);
+  border-color: var(--color-accent, #ff2200);
 }
 .icon-btn {
   width: 24px;
@@ -974,6 +1000,30 @@ body.resizing-col * {
 .icon-btn:hover {
   background: var(--color-border);
   color: var(--color-text-primary);
+}
+/* Commit tick — the GitHub-Desktop-style include/exclude checkbox. */
+.file-check {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  line-height: 1;
+  color: #fff;
+  background: transparent;
+  border: 1px solid var(--color-border-secondary);
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.file-check:hover {
+  border-color: var(--color-accent, #ff2200);
+}
+.file-check.on {
+  background: var(--color-accent, #ff2200);
+  border-color: var(--color-accent, #ff2200);
 }
 .file-badge {
   font-size: 11px;

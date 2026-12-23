@@ -11,8 +11,10 @@ interface Props {
 }
 
 /**
- * Left pane of the Changes tab: staged / unstaged file lists,
- * per-file stage / unstage / discard, and the commit box.
+ * Left pane of the Changes tab: one flat list of changed files with a
+ * commit checkbox per row (GitHub Desktop style — everything is checked
+ * by default; right-click → Include/Exclude to change that). Commit
+ * stages exactly the checked files, so push only carries them.
  */
 export default function ChangesView({ repo, onRefresh }: Props) {
   const status = useAppStore((s) => s.status);
@@ -41,11 +43,14 @@ export default function ChangesView({ repo, onRefresh }: Props) {
   // Shift = range from the anchor.
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [anchor, setAnchor] = useState<string | null>(null);
+  // Files the user unticked (excluded from the commit). Empty = all in.
+  const [excluded, setExcluded] = useState<Set<string>>(new Set());
 
-  // Fresh repo → no stale selection.
+  // Fresh repo → no stale selection / checkboxes.
   useEffect(() => {
     setSel(new Set());
     setAnchor(null);
+    setExcluded(new Set());
   }, [repo.path]);
 
   // Close the row context menu on any click / Escape / window blur.
@@ -92,28 +97,15 @@ export default function ChangesView({ repo, onRefresh }: Props) {
 
   const isSvn = repo.kind === "svn";
   const files = status?.files ?? [];
-  // Unmerged files (U in either slot) are merge conflicts — they get their
-  // own badge and actions, and don't count as "staged".
+  // Unmerged files (U in either slot) are merge conflicts.
   const isConflict = (f: ChangedFile) =>
     f.indexStatus === "U" || f.worktreeStatus === "U";
-  const staged = isSvn
-    ? []
-    : files.filter(
-        (f) =>
-          f.indexStatus !== " " && f.indexStatus !== "?" && !isConflict(f)
-      );
-  const unstaged = isSvn
-    ? files
-    : files.filter(
-        (f) =>
-          f.worktreeStatus !== " " || f.indexStatus === "?" || isConflict(f)
-      );
 
   // Filter box (top of the pane): case-insensitive path substring.
   const q = filter.trim().toLowerCase();
   const matches = (p: string) => q === "" || p.toLowerCase().includes(q);
-  const stagedShown = staged.filter((f) => matches(f.path));
-  const unstagedShown = unstaged.filter((f) => matches(f.path));
+  const shown = files.filter((f) => matches(f.path));
+  const checkedCount = files.filter((f) => !excluded.has(f.path)).length;
 
   const act = async (label: string, fn: () => Promise<unknown>) => {
     setBusy(label);
@@ -127,10 +119,6 @@ export default function ChangesView({ repo, onRefresh }: Props) {
     }
   };
 
-  const stage = (p: string) =>
-    act("Staging", () => git.stage(repo.path, p));
-  const unstage = (p: string) =>
-    act("Unstaging", () => git.unstage(repo.path, p));
   const discard = (f: ChangedFile) => {
     const unversioned = isSvn
       ? f.worktreeStatus === "?"
@@ -148,7 +136,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
   };
 
   // Row click: plain / Ctrl / Shift, like Windows Explorer.
-  const shownOrder = [...stagedShown, ...unstagedShown].map((f) => f.path);
+  const shownOrder = shown.map((f) => f.path);
   const onRowClick = (e: React.MouseEvent, f: ChangedFile) => {
     const p = f.path;
     if (e.shiftKey && anchor) {
@@ -188,21 +176,27 @@ export default function ChangesView({ repo, onRefresh }: Props) {
     setSelectedFile(p);
   };
 
-  // Selection targets that still exist (a stage/discard can remove them).
+  // Selection targets that still exist (a discard can remove them).
   const selTargets =
-    sel.size > 1
-      ? [...sel].filter((p) => files.some((f) => f.path === p))
-      : [];
-  const stagedSet = new Set(staged.map((f) => f.path));
+    sel.size > 1 ? [...sel].filter((p) => files.some((f) => f.path === p)) : [];
 
-  const stageMany = (paths: string[]) =>
-    act(`Staging ${paths.length}`, () =>
-      Promise.all(paths.map((p) => git.stage(repo.path, p)))
-    );
-  const unstageMany = (paths: string[]) =>
-    act(`Unstaging ${paths.length}`, () =>
-      Promise.all(paths.map((p) => git.unstage(repo.path, p)))
-    );
+  const toggleExcluded = (p: string) =>
+    setExcluded((prev) => {
+      const next = new Set(prev);
+      if (next.has(p)) next.delete(p);
+      else next.add(p);
+      return next;
+    });
+  const setExcludedMany = (paths: string[], on: boolean) =>
+    setExcluded((prev) => {
+      const next = new Set(prev);
+      for (const p of paths) {
+        if (on) next.delete(p);
+        else next.add(p);
+      }
+      return next;
+    });
+
   const discardMany = (fs: ChangedFile[]) => {
     if (
       !window.confirm(
@@ -224,14 +218,30 @@ export default function ChangesView({ repo, onRefresh }: Props) {
       showToast("Write a commit message first");
       return;
     }
+    if (!isSvn && checkedCount === 0) {
+      showToast("Tick at least one file to commit");
+      return;
+    }
     const desc = description.trim();
     const fullMessage = desc ? `${summary.trim()}\n\n${desc}` : summary.trim();
     setCommitting(true);
     setBusy("Committing…");
     try {
+      if (!isSvn) {
+        // Stage exactly the checked files, unstage the rest — the commit
+        // (and therefore the push) carries only what was ticked.
+        await Promise.all(
+          files.map((f) =>
+            excluded.has(f.path)
+              ? git.unstage(repo.path, f.path)
+              : git.stage(repo.path, f.path)
+          )
+        );
+      }
       await git.commit(repo.path, fullMessage);
       setSummary("");
       setDescription("");
+      setExcluded(new Set());
       showToast("Committed");
       onRefresh();
     } catch (e) {
@@ -263,32 +273,23 @@ export default function ChangesView({ repo, onRefresh }: Props) {
     }
   };
 
+  // Finish / abort an in-progress merge from the banner.
   const finishMerge = () =>
     act("Completing merge", async () => {
       await git.finishMerge(repo.path);
-      showToast("Merge committed");
+      onRefresh();
+    });
+  const abortMerge = () =>
+    act("Aborting merge", async () => {
+      await git.abortMerge(repo.path);
+      onRefresh();
     });
 
-  const abortMerge = () => {
-    if (
-      !window.confirm(
-        "Abort the merge? All merged changes are discarded and your commits stay local."
-      )
-    )
-      return;
-    act("Aborting merge", () => git.abortMerge(repo.path));
-  };
-
   return (
-    <div className="changes">
-      {statusError && (
-        <div className="status-error" title={statusError}>
-          Could not read repo status: {statusError}
-        </div>
-      )}
+    <div className="changes-pane">
       <div className="changes-filter-bar">
-        <div className="filter-input-row">
-          <span className="filter-icon" title="Filter files by path">
+        <div className="filter-box">
+          <span className="filter-icon">
             ≡ <span className="filter-caret">▾</span>
           </span>
           <input
@@ -304,55 +305,36 @@ export default function ChangesView({ repo, onRefresh }: Props) {
         </div>
       </div>
       <div className="changes-list">
-        {stagedShown.length > 0 && (
-          <section>
-            <div className="changes-section-label">
-              Staged changes · {stagedShown.length}
-            </div>
-            {stagedShown.map((f) => (
-              <FileRow
-                key={f.path}
-                file={f}
-                selected={sel.has(f.path)}
-                dirty={dirtyFile === f.path}
-                onClick={(e) => onRowClick(e, f)}
-                onDoubleClick={() => openFile(f)}
-                onContextMenu={(e) => openCtxMenu(e, f, true, false)}
-              />
-            ))}
-          </section>
-        )}
-
-        <section>
+        {isSvn && (
           <div className="changes-section-label">
-            {isSvn
-              ? `SVN changes · ${unstagedShown.length}`
-              : `Not staged for commit · ${unstagedShown.length}`}
+            SVN changes · {shown.length}
           </div>
-          {files.length === 0 ? (
-            <div className="changes-empty">
-              You have no changes.
-              <br />
-              Nice and clean.
-            </div>
-          ) : stagedShown.length === 0 && unstagedShown.length === 0 ? (
-            <div className="changes-empty">
-              No files match “{filter.trim()}”.
-            </div>
-          ) : (
-            unstagedShown.map((f) => (
-              <FileRow
-                key={f.path}
-                file={f}
-                selected={sel.has(f.path)}
-                dirty={dirtyFile === f.path}
-                onClick={(e) => onRowClick(e, f)}
-                onDoubleClick={() => openFile(f)}
-                onContextMenu={(e) => openCtxMenu(e, f, true, isConflict(f))}
-              />
-            ))
-          )}
-        </section>
+        )}
+        {statusError ? (
+          <div className="changes-empty">Could not read status: {statusError}</div>
+        ) : files.length === 0 ? (
+          <div className="changes-empty">
+            You have no changes.
+            <br />
+            Nice and clean.
+          </div>
+        ) : shown.length === 0 ? (
+          <div className="changes-empty">No files match “{filter.trim()}”.</div>
+        ) : (
+          shown.map((f) => (
+            <FileRow
+              key={f.path}
+              file={f}
+              selected={sel.has(f.path)}
+              dirty={dirtyFile === f.path}
+              checked={isSvn ? null : !excluded.has(f.path)}
+              onToggleCheck={() => toggleExcluded(f.path)}
+              onClick={(e) => onRowClick(e, f)}
+              onDoubleClick={() => openFile(f)}
+              onContextMenu={(e) => openCtxMenu(e, f, true, isConflict(f))}
+            />
+          ))
+        )}
       </div>
 
       {isSvn ? (
@@ -360,15 +342,15 @@ export default function ChangesView({ repo, onRefresh }: Props) {
           SVN working copy — commit through the engine. Update folders from
           the header, and save your file edits here.
         </div>
-      ) : merge?.inMerge ? (
+      ) : merge ? (
         <div className="merge-panel">
           <div className="merge-title">
             Merging origin · {merge.conflicts.length} unresolved conflict
             {merge.conflicts.length === 1 ? "" : "s"}
           </div>
           <div className="merge-hint">
-            Open a red-marked file (double-click), remove the &lt;&lt;&lt;&lt;&lt;&lt; /
-            ====== / &gt;&gt;&gt;&gt;&gt;&gt; markers, save, then right-click the row →
+            Open a red-marked file (double-click), remove the &lt;&lt;&lt;&lt;&lt; /
+            ====== / &gt;&gt;&gt;&gt;&gt; markers, save, then right-click the row →
             “Mark conflict resolved”.
           </div>
           <div className="merge-actions">
@@ -391,7 +373,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
             value={summary}
             onChange={(e) => setSummary(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && commit()}
-            placeholder={`Summary (required) — commit ${staged.length} staged file${staged.length === 1 ? "" : "s"}`}
+            placeholder={`Summary (required) — commit ${checkedCount} file${checkedCount === 1 ? "" : "s"}`}
           />
           <textarea
             className="commit-message"
@@ -402,14 +384,14 @@ export default function ChangesView({ repo, onRefresh }: Props) {
           />
           <div className="commit-panel-actions">
             <span className="commit-hint">
-              {staged.length === 0
-                ? "Stage changes to commit"
-                : `${staged.length} staged`}
+              {checkedCount === 0
+                ? "Nothing ticked — nothing to commit"
+                : `${checkedCount} of ${files.length} files will be committed`}
             </span>
             <button
               className="btn btn-primary"
               onClick={commit}
-              disabled={committing}
+              disabled={committing || checkedCount === 0}
             >
               {committing ? "Committing…" : "Commit"}
             </button>
@@ -450,9 +432,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
               >
                 Open in File Explorer
               </button>
-              {(ctxMenu.hasDiscard || (!isSvn && !ctxMenu.conflict)) && (
-                <div className="ctx-menu-sep" />
-              )}
+              <div className="ctx-menu-sep" />
             </>
           )}
           {ctxMenu.conflict ? (
@@ -466,33 +446,29 @@ export default function ChangesView({ repo, onRefresh }: Props) {
             >
               Mark conflict resolved
             </button>
-          ) : ctxMenu.hasDiscard && selTargets.length > 1 ? (
+          ) : selTargets.length > 1 && !isSvn ? (
             <>
+              <button
+                className="ctx-menu-item"
+                onClick={() => {
+                  const t = selTargets;
+                  setCtxMenu(null);
+                  setExcludedMany(t, true);
+                }}
+              >
+                Include selected files ({selTargets.length})
+              </button>
+              <button
+                className="ctx-menu-item"
+                onClick={() => {
+                  const t = selTargets;
+                  setCtxMenu(null);
+                  setExcludedMany(t, false);
+                }}
+              >
+                Exclude selected files ({selTargets.length})
+              </button>
               <div className="ctx-menu-sep" />
-              {!isSvn && selTargets.every((p) => !stagedSet.has(p)) && (
-                <button
-                  className="ctx-menu-item"
-                  onClick={() => {
-                    const t = selTargets;
-                    setCtxMenu(null);
-                    stageMany(t);
-                  }}
-                >
-                  Stage selected ({selTargets.length})
-                </button>
-              )}
-              {!isSvn && selTargets.every((p) => stagedSet.has(p)) && (
-                <button
-                  className="ctx-menu-item"
-                  onClick={() => {
-                    const t = selTargets;
-                    setCtxMenu(null);
-                    unstageMany(t);
-                  }}
-                >
-                  Unstage selected ({selTargets.length})
-                </button>
-              )}
               <button
                 className="ctx-menu-item"
                 onClick={() => {
@@ -507,47 +483,21 @@ export default function ChangesView({ repo, onRefresh }: Props) {
               </button>
             </>
           ) : (
-            <>
-              {!isSvn && !ctxMenu.conflict && !stagedSet.has(ctxMenu.file.path) && (
-                <button
-                  className="ctx-menu-item"
-                  onClick={() => {
-                    const p = ctxMenu.file.path;
-                    setCtxMenu(null);
-                    stage(p);
-                  }}
-                >
-                  Stage changes
-                </button>
-              )}
-              {!isSvn && stagedSet.has(ctxMenu.file.path) && (
-                <button
-                  className="ctx-menu-item"
-                  onClick={() => {
-                    const p = ctxMenu.file.path;
-                    setCtxMenu(null);
-                    unstage(p);
-                  }}
-                >
-                  Unstage
-                </button>
-              )}
-              {ctxMenu.hasDiscard && (
-                <button
-                  className="ctx-menu-item"
-                  onClick={() => {
-                    const f = ctxMenu.file;
-                    setCtxMenu(null);
-                    discard(f);
-                  }}
-                >
-                  {ctxMenu.file.indexStatus === "?" ||
-                  (isSvn && ctxMenu.file.worktreeStatus === "?")
-                    ? "Delete file"
-                    : "Discard changes"}
-                </button>
-              )}
-            </>
+            ctxMenu.hasDiscard && (
+              <button
+                className="ctx-menu-item"
+                onClick={() => {
+                  const f = ctxMenu.file;
+                  setCtxMenu(null);
+                  discard(f);
+                }}
+              >
+                {ctxMenu.file.indexStatus === "?" ||
+                (isSvn && ctxMenu.file.worktreeStatus === "?")
+                  ? "Delete file"
+                  : "Discard changes"}
+              </button>
+            )
           )}
         </div>
       )}
@@ -559,6 +509,8 @@ function FileRow({
   file,
   selected,
   dirty = false,
+  checked = null,
+  onToggleCheck,
   onClick,
   onDoubleClick,
   onContextMenu,
@@ -566,6 +518,9 @@ function FileRow({
   file: ChangedFile;
   selected: boolean;
   dirty?: boolean;
+  /** null = no checkbox (SVN), otherwise the commit tick state. */
+  checked?: boolean | null;
+  onToggleCheck?: () => void;
   onClick: (e: React.MouseEvent) => void;
   onDoubleClick?: () => void;
   onContextMenu?: (e: React.MouseEvent) => void;
@@ -598,6 +553,18 @@ function FileRow({
     >
       {dirty && (
         <span className="file-dirty-dot" title="Unsaved changes" />
+      )}
+      {checked !== null && (
+        <span
+          className={`file-check${checked ? " on" : ""}`}
+          title={checked ? "Included in commit" : "Excluded from commit"}
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleCheck?.();
+          }}
+        >
+          {checked ? "✓" : ""}
+        </span>
       )}
       <span className="file-path">{file.path}</span>
       <span className={`file-badge${conflict ? " conflict" : ""}`}>
