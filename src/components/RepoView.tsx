@@ -8,6 +8,28 @@ import ChangesView from "./ChangesView";
 import HistoryView from "./HistoryView";
 import DiffViewer from "./DiffViewer";
 
+// Folders the user unticked per SVN repo (localStorage, survives restarts).
+// New folders default to checked; only unticks are remembered.
+const LS_SVN_UNCHECKED = "akira:svnUnchecked";
+function loadSvnUnchecked(): Record<string, string[]> {
+  try {
+    const raw = localStorage.getItem(LS_SVN_UNCHECKED);
+    const v = raw ? JSON.parse(raw) : {};
+    return v && typeof v === "object" ? v : {};
+  } catch {
+    return {};
+  }
+}
+function saveSvnUnchecked(
+  repoPath: string,
+  folders: string[],
+  checked: Set<string>
+): void {
+  const v = loadSvnUnchecked();
+  v[repoPath] = folders.filter((f) => !checked.has(f));
+  localStorage.setItem(LS_SVN_UNCHECKED, JSON.stringify(v));
+}
+
 function timeAgo(t: number): string {
   const m = Math.floor((Date.now() - t) / 60000);
   if (m < 1) return "just now";
@@ -157,6 +179,14 @@ export default function RepoView({ repo }: { repo: Repo }) {
     refresh();
   }, [refresh, refreshNonce]);
 
+  // Switching repos: drop cached SVN folder state so the next open
+  // re-lists and re-applies the persisted unticks for THAT repo.
+  useEffect(() => {
+    setSvnMenuOpen(false);
+    setSvnFolders(null);
+    setSvnChecked(new Set());
+  }, [repo.path]);
+
   const openBranchMenu = async () => {
     if (!branchMenuOpen) {
       try {
@@ -299,7 +329,9 @@ export default function RepoView({ repo }: { repo: Repo }) {
       try {
         const fs = await svn.folders(repo.path);
         setSvnFolders(fs);
-        setSvnChecked(new Set(fs)); // default: update everything
+        // Remembered unticks for this repo; everything else checked.
+        const unchecked = loadSvnUnchecked()[repo.path] ?? [];
+        setSvnChecked(new Set(fs.filter((f) => !unchecked.includes(f))));
       } catch (e) {
         showToast(`Could not list folders: ${String(e)}`);
       }
@@ -307,11 +339,17 @@ export default function RepoView({ repo }: { repo: Repo }) {
     setSvnMenuOpen((v) => !v);
   };
 
+  const applySvnChecked = (next: Set<string>) => {
+    setSvnChecked(next);
+    if (svnFolders) saveSvnUnchecked(repo.path, svnFolders, next);
+  };
+
   const toggleSvnFolder = (f: string) =>
     setSvnChecked((prev) => {
       const next = new Set(prev);
       if (next.has(f)) next.delete(f);
       else next.add(f);
+      if (svnFolders) saveSvnUnchecked(repo.path, svnFolders, next);
       return next;
     });
 
@@ -547,13 +585,13 @@ export default function RepoView({ repo }: { repo: Repo }) {
                   <div className="svn-folder-tools">
                     <button
                       className="btn btn-ghost btn-sm"
-                      onClick={() => setSvnChecked(new Set(svnFolders))}
+                      onClick={() => applySvnChecked(new Set(svnFolders))}
                     >
                       All
                     </button>
                     <button
                       className="btn btn-ghost btn-sm"
-                      onClick={() => setSvnChecked(new Set())}
+                      onClick={() => applySvnChecked(new Set())}
                     >
                       None
                     </button>
