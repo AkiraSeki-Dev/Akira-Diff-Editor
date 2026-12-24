@@ -1778,10 +1778,12 @@ body.resizing-col * {
 .selection-clear:hover {
   color: var(--color-text-primary);
 }
-/* Same highlight as the open repo (no outline). */
+/* Highlight like the open repo, with a hairline outline. */
 .repo-item.selected {
   background: rgba(255, 69, 0, 0.14);
   color: var(--color-accent-hover);
+  outline: 0.5px solid var(--color-accent);
+  outline-offset: -0.5px;
 }
 /* ---------- Git progress (sidebar clone row / pull indicator) ---------- */
 
