@@ -11,7 +11,19 @@ import type { Repo } from "../store/useAppStore";
 import { useAppStore } from "../store/useAppStore";
 import { git, type DiffLine } from "../lib/git";
 import { svn } from "../lib/svn";
-import { wordRanges, matchRuns, type CharRange } from "../lib/worddiff";
+import { wordRanges, type CharRange } from "../lib/worddiff";
+
+/** GitHub Desktop's row pairing: k-th deleted line against k-th added line
+    of the same change run — by position, not by content similarity. */
+const positionalPairs = (
+  dels: number[],
+  adds: number[]
+): Array<[number, number]> => {
+  const m = Math.min(dels.length, adds.length);
+  const out: Array<[number, number]> = [];
+  for (let k = 0; k < m; k++) out.push([dels[k], adds[k]]);
+  return out;
+};
 import { textDiff } from "../lib/textdiff";
 import ImageDiffView, { isImagePath } from "./ImageDiffView";
 import DiffEditor from "./DiffEditor";
@@ -245,9 +257,9 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
   //
   // A row with BOTH o and n is either unchanged context or a changed pair
   // (old line k shown opposite new line m on the same row, GitHub Desktop
-  // style). Runs of dels/adds are paired by word similarity (matchRuns —
-  // the same pairing the word highlighting uses); unpaired lines keep a
-  // null on the other side.
+  // style). Runs of dels/adds are paired by position like GitHub Desktop
+  // (k-th deleted line opposite k-th added line — the same pairing the
+  // word highlighting uses); unpaired lines keep a null on the other side.
   type AlnRow = {
     o: number | null;
     n: number | null;
@@ -327,7 +339,7 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
         // Otherwise the note is attached inside the pair emission below.
       }
       if (delRun.length === 0 && addRun.length === 0) return;
-      const pairs = matchRuns(delRun, addRun, oldLines, newLines);
+      const pairs = positionalPairs(delRun, addRun);
       const dToA = new Map(pairs);
       const usedAdds = new Set(pairs.map((p) => p[1]));
       const rows: AlnRow[] = [];
@@ -520,9 +532,7 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     let delRun: number[] = [];
     let addRun: number[] = [];
     const flush = () => {
-      // Pair by similarity, not position — positional pairing highlights the
-      // "difference" between unrelated lines when the run reorders lines.
-      for (const [d, a] of matchRuns(delRun, addRun, oldArr, newArr)) {
+      for (const [d, a] of positionalPairs(delRun, addRun)) {
         const r = wordRanges(oldArr[d - 1] ?? "", newArr[a - 1] ?? "");
         if (r) {
           if (r.old.length) o.set(d, r.old);
