@@ -299,6 +299,22 @@ fn svn_revision_files_sync(repo: String, rev: String) -> Result<Vec<CommitFile>,
     )?;
     let doc = roxmltree::Document::parse(&out)
         .map_err(|e| format!("could not parse svn log: {e}"))?;
+    // `svn log -v` paths are relative to the *repository* root; the UI
+    // (and the WC-relative diff/cat commands) need them relative to the
+    // working copy root, so strip the WC's position within the repo.
+    let wc_rel = run_svn(
+        &repo,
+        &[arg("info"), arg("--show-item"), arg("rel-root-url")],
+    )
+    .unwrap_or_default()
+    .trim()
+    .trim_matches('/')
+    .to_string();
+    let prefix = if wc_rel.is_empty() {
+        String::new()
+    } else {
+        format!("{wc_rel}/")
+    };
     let mut files = Vec::new();
     for node in doc
         .descendants()
@@ -310,7 +326,11 @@ fn svn_revision_files_sync(repo: String, rev: String) -> Result<Vec<CommitFile>,
             "replace" | "copy" => 'R',
             _ => 'M',
         };
-        let path = node.text().unwrap_or("").trim().to_string();
+        let raw = node.text().unwrap_or("").trim().trim_matches('/').to_string();
+        let path = match raw.strip_prefix(&prefix) {
+            Some(p) => p.to_string(),
+            None => raw,
+        };
         if path.is_empty() {
             continue;
         }
