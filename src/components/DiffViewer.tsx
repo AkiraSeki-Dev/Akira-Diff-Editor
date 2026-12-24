@@ -12,6 +12,7 @@ import { useAppStore } from "../store/useAppStore";
 import { git, type DiffLine } from "../lib/git";
 import { svn } from "../lib/svn";
 import { wordRanges, matchRuns, type CharRange } from "../lib/worddiff";
+import { textDiff } from "../lib/textdiff";
 import ImageDiffView, { isImagePath } from "./ImageDiffView";
 import DiffEditor from "./DiffEditor";
 import type { EditorView } from "@codemirror/view";
@@ -55,6 +56,9 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
   const merge = useAppStore((s) => s.merge);
 
   const isSvn = repo.kind === "svn";
+  // Bumped on every successful load so a pending debounced re-diff from a
+  // previous state of the file can't clobber the fresh one.
+  const genRef = useRef(0);
   const file = status?.files.find((f) => f.path === path);
   // Commit mode is read-only history — no working-tree semantics.
   const isUntracked = !commit &&
@@ -184,6 +188,7 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
       setHover(null);
       // Remount the right pane's editor with the fresh doc.
       setLoadToken((t) => t + 1);
+      genRef.current++;
     } catch (e) {
       showToast(`Could not load diff: ${String(e)}`);
     } finally {
@@ -741,15 +746,53 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
 
   // ----- right-pane editing (CodeMirror) ----------------------------------
   // The editor holds the new file; every user edit flows back here. The
-  // aligned model regrows when the line count changes, keeping all three
-  // columns in step.
+  // aligned model is built from the diff's line numbers, so the diff must
+  // be recomputed in-app whenever the user's edit could move lines — the
+  // load-time diff goes stale the moment a line is added or removed.
+  const applyRediff = (text: string) => {
+    const dl = textDiff(oldText, text);
+    const adds = new Set<number>();
+    const dels = new Set<number>();
+    for (const l of dl) {
+      if (l.kind === "add" && l.newLine != null) adds.add(l.newLine);
+      if (l.kind === "del" && l.oldLine != null) dels.add(l.oldLine);
+    }
+    setDiffLines(dl);
+    setAddLines(adds);
+    setDelLines(dels);
+  };
+  const rediffTimer = useRef<number | null>(null);
   const onEditorDoc = (t: string) => {
+    const countChanged = t.split("\n").length !== newText.split("\n").length;
     setNewText(t);
     if (!dirty) {
       setDirty(true);
       setDirtyFile(path);
     }
+    if (countChanged) {
+      // Line numbers shifted — re-diff now or the view desyncs.
+      if (rediffTimer.current != null) {
+        window.clearTimeout(rediffTimer.current);
+        rediffTimer.current = null;
+      }
+      applyRediff(t);
+    } else if (rediffTimer.current == null) {
+      // Same line count — numbers stay valid; let the tints catch up
+      // after typing settles.
+      const gen = genRef.current;
+      rediffTimer.current = window.setTimeout(() => {
+        rediffTimer.current = null;
+        if (genRef.current !== gen) return; // file reloaded in the meantime
+        applyRediff(t);
+      }, 350);
+    }
   };
+  useEffect(
+    () => () => {
+      if (rediffTimer.current != null) window.clearTimeout(rediffTimer.current);
+    },
+    []
+  );
 
   /**
    * Rebuild the new-side content with the selected added lines removed and
