@@ -373,7 +373,7 @@
      No overflow:hidden — it would clip the absolutely-positioned
      popovers (branch menu, sync dropdown, SVN folder checklist). */
   border-left: 1px solid var(--color-border);
-  border-right: 1px solid var(--color-border);
+  /* Right edge: the full-height divider is .repo-view::before. */
   /* Full width of the left pane below — flush on both sides. */
   width: var(--left-w, 420px);
   flex-shrink: 0;
@@ -445,7 +445,6 @@
   width: var(--left-w, 420px);
   flex-shrink: 0;
   border-left: 1px solid var(--color-border);
-  border-right: 1px solid var(--color-border);
   border-bottom: 1px solid var(--color-border);
   background: var(--color-surface);
 }
@@ -729,6 +728,20 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
+  position: relative;
+}
+/* One continuous divider between the left column and the diff pane,
+   from the very top of the window to the bottom — instead of each
+   section (header / tabs / body) drawing its own piece. */
+.repo-view::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--left-w, 420px);
+  width: 1px;
+  background: var(--color-border);
+  pointer-events: none;
 }
 .repo-body {
   flex: 1;
@@ -751,17 +764,16 @@
   position: relative;
   z-index: 5;
 }
+/* The divider line itself is .repo-view::before (full height); this only
+   draws the accent highlight while hovering / dragging the resizer. */
 .pane-resizer::after {
   content: "";
   position: absolute;
   top: 0;
   bottom: 0;
-  /* Left edge of the resizer = right edge of the left pane, so the line
-     lines up exactly with the header box and tab row's right border —
-     one continuous divider from the top of the window to the bottom. */
   left: 0;
   width: 1px;
-  background: var(--color-border);
+  background: transparent;
   transition: background 0.12s ease;
 }
 .pane-resizer:hover::after,
