@@ -1587,8 +1587,8 @@ const GutterRow = memo(function GutterRow({
     >
       <span
         className={`diff-gcell diff-gcell-o${onO ? " on" : ""}${
-          hovO ? " hov" : ""
-        }`}
+          tickO ? " tick" : ""
+        }${hovO ? " hov" : ""}`}
         data-side={o != null && oDel ? "del" : undefined}
         data-line={o != null && oDel ? o : undefined}
       >
@@ -1601,17 +1601,18 @@ const GutterRow = memo(function GutterRow({
           </>
         )}
       </span>
-      {/* Middle column: hover previews both sides, click toggles the pair. */}
+      {/* Middle column: hover previews both sides, click toggles the pair;
+          glows blue while the row's pair is ticked. */}
       <span
-        className="diff-gmid"
+        className={`diff-gmid${onO && onN ? " on" : ""}`}
         data-mid
         data-o={oDel && o != null ? o : undefined}
         data-n={nAdd && n != null ? n : undefined}
       />
       <span
         className={`diff-gcell diff-gcell-n${onN ? " on" : ""}${
-          hovN ? " hov" : ""
-        }`}
+          tickN ? " tick" : ""
+        }${hovN ? " hov" : ""}`}
         data-side={n != null && nAdd ? "add" : undefined}
         data-line={n != null && nAdd ? n : undefined}
       >
