@@ -239,8 +239,10 @@ export default function Sidebar() {
     y: number;
   } | null>(null);
   const suppressClick = useRef(false);
-  // Shift-click multi-selection of repo rows.
+  // Windows-style multi-selection of repo rows.
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // Last plain-clicked row — the anchor for shift-click ranges.
+  const anchorRef = useRef<string | null>(null);
   const openBulkAliasDialog = useAppStore((s) => s.openBulkAliasDialog);
 
   useEffect(() => {
@@ -367,11 +369,31 @@ export default function Sidebar() {
       }${selected.has(repo.id) ? " selected" : ""}${
         drag?.id === repo.id ? " lifting" : ""
       }`}
-      title="Click to open · shift-click to multi-select · drag to file"
+      data-repo-id={repo.id}
+      title="Click to select/open · shift-click for a range · ctrl-click to add/remove"
       onClick={(e) => {
         if (suppressClick.current) return;
         if (e.shiftKey) {
+          // Range select from the anchor to this row (DOM order).
           e.preventDefault();
+          const anchor = anchorRef.current ?? repo.id;
+          const ids = [...document.querySelectorAll<HTMLElement>(".repo-item[data-repo-id]")].map(
+            (el) => el.dataset.repoId!
+          );
+          const a = ids.indexOf(anchor);
+          const b = ids.indexOf(repo.id);
+          if (a === -1 || b === -1) {
+            setSelected(new Set([repo.id]));
+          } else {
+            const [lo, hi] = a < b ? [a, b] : [b, a];
+            setSelected(new Set(ids.slice(lo, hi + 1)));
+          }
+          return;
+        }
+        if (e.ctrlKey || e.metaKey) {
+          // Cherry-pick: toggle this row, keep the rest.
+          e.preventDefault();
+          anchorRef.current = repo.id;
           setSelected((prev) => {
             const next = new Set(prev);
             if (next.has(repo.id)) next.delete(repo.id);
@@ -380,7 +402,8 @@ export default function Sidebar() {
           });
           return;
         }
-        setSelected(new Set());
+        anchorRef.current = repo.id;
+        setSelected(new Set([repo.id]));
         selectRepo(repo.id);
       }}
       onContextMenu={(e) => openRepoCtxMenu(e, repo)}
