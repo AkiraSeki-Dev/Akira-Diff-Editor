@@ -28,6 +28,100 @@ function wordTokens(line: string): Tok[] {
 /** Refuse to DP over monster lines — full-line highlight instead. */
 const MAX_CELLS = 60_000;
 
+/**
+ * Pair a run of deleted lines with a run of added lines by word similarity
+ * (order-preserving, no crossings) instead of position. Positional pairing
+ * glues unrelated lines together when the run contains reordered lines, and
+ * the word diff then "highlights" the difference between lines that were
+ * never really changed relative to each other.
+ *
+ * Returns [oldLine, newLine] pairs; lines below the similarity threshold are
+ * left unpaired (they render as plain changed rows).
+ */
+export function matchRuns(
+  dels: number[],
+  adds: number[],
+  oldLines: string[],
+  newLines: string[]
+): Array<[number, number]> {
+  const D = dels.length;
+  const A = adds.length;
+  if (D === 0 || A === 0) return [];
+
+  const positional = (): Array<[number, number]> => {
+    const m = Math.min(D, A);
+    const out: Array<[number, number]> = [];
+    for (let k = 0; k < m; k++) out.push([dels[k], adds[k]]);
+    return out;
+  };
+  // The matching DP is O(D·A) similarity computations; keep it bounded.
+  if (D * A > 2500) return positional();
+
+  const dTok = dels.map((n) => wordTokens(oldLines[n - 1] ?? ""));
+  const aTok = adds.map((n) => wordTokens(newLines[n - 1] ?? ""));
+
+  // Word-LCS length, normalised by the shorter line (1 = one line's words all
+  // occur in the other, in order).
+  const sim = (i: number, j: number): number => {
+    const a = dTok[i];
+    const b = aTok[j];
+    if (a.length === 0 || b.length === 0) return 0;
+    const n = a.length;
+    const m = b.length;
+    const w = m + 1;
+    const dp = new Int32Array((n + 1) * w);
+    for (let x = n - 1; x >= 0; x--) {
+      for (let y = m - 1; y >= 0; y--) {
+        dp[x * w + y] =
+          a[x].w === b[y].w
+            ? dp[(x + 1) * w + y + 1] + 1
+            : Math.max(dp[(x + 1) * w + y], dp[x * w + y + 1]);
+      }
+    }
+    return dp[0] / Math.min(n, m);
+  };
+
+  const THRESHOLD = 0.5;
+  const W = A + 1;
+  const dp = new Float64Array((D + 1) * W);
+  const choice = new Uint8Array((D + 1) * W); // 0 drop del, 1 drop add, 2 pair
+  for (let i = 1; i <= D; i++) {
+    for (let j = 1; j <= A; j++) {
+      let best = dp[(i - 1) * W + j];
+      let c = 0;
+      if (dp[i * W + j - 1] > best) {
+        best = dp[i * W + j - 1];
+        c = 1;
+      }
+      const s = sim(i - 1, j - 1);
+      if (s >= THRESHOLD && dp[(i - 1) * W + j - 1] + s > best) {
+        best = dp[(i - 1) * W + j - 1] + s;
+        c = 2;
+      }
+      dp[i * W + j] = best;
+      choice[i * W + j] = c;
+    }
+  }
+
+  const out: Array<[number, number]> = [];
+  let i = D;
+  let j = A;
+  while (i > 0 && j > 0) {
+    const c = choice[i * W + j];
+    if (c === 2) {
+      out.push([dels[i - 1], adds[j - 1]]);
+      i--;
+      j--;
+    } else if (c === 1) {
+      j--;
+    } else {
+      i--;
+    }
+  }
+  out.reverse();
+  return out;
+}
+
 export function wordRanges(
   oldLine: string,
   newLine: string

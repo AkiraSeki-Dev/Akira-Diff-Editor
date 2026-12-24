@@ -11,7 +11,7 @@ import type { Repo } from "../store/useAppStore";
 import { useAppStore } from "../store/useAppStore";
 import { git, type DiffLine } from "../lib/git";
 import { svn } from "../lib/svn";
-import { wordRanges, type CharRange } from "../lib/worddiff";
+import { wordRanges, matchRuns, type CharRange } from "../lib/worddiff";
 import ImageDiffView, { isImagePath } from "./ImageDiffView";
 
 interface Props {
@@ -196,15 +196,13 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     let delRun: number[] = [];
     let addRun: number[] = [];
     const flush = () => {
-      const m = Math.min(delRun.length, addRun.length);
-      for (let k = 0; k < m; k++) {
-        const r = wordRanges(
-          oldArr[delRun[k] - 1] ?? "",
-          newArr[addRun[k] - 1] ?? ""
-        );
+      // Pair by similarity, not position — positional pairing highlights the
+      // "difference" between unrelated lines when the run reorders lines.
+      for (const [d, a] of matchRuns(delRun, addRun, oldArr, newArr)) {
+        const r = wordRanges(oldArr[d - 1] ?? "", newArr[a - 1] ?? "");
         if (r) {
-          if (r.old.length) o.set(delRun[k], r.old);
-          if (r.new.length) n.set(addRun[k], r.new);
+          if (r.old.length) o.set(d, r.old);
+          if (r.new.length) n.set(a, r.new);
         }
       }
       delRun = [];
