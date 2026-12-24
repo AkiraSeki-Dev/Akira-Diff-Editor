@@ -1326,6 +1326,34 @@ body.resizing-col * {
 .diff-rows {
   min-width: 100%;
 }
+/* Filler row: one side has no line at this position — keeps the panes
+   row-aligned, like GitHub Desktop's empty blocks. */
+.diff-row.diff-empty {
+  background: transparent;
+}
+/* Collapsed run of unchanged lines — one row tall, click to expand. */
+.diff-gap {
+  height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  color: var(--color-text-tertiary);
+  background: var(--color-base);
+  border-top: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-border);
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.diff-gap:hover {
+  color: var(--color-text-secondary);
+  background: var(--color-surface);
+}
+.diff-gap.open {
+  color: var(--color-text-secondary);
+}
 .diff-rows-ghost {
   position: absolute;
   top: 0;

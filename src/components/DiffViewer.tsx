@@ -85,6 +85,11 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     start: number;
     end: number;
   } | null>(null);
+  // Collapse long runs of unchanged lines into expandable bars so big files
+  // stay navigable (GitHub Desktop style). `expGaps` holds the gap indexes
+  // the user has individually expanded.
+  const [collapse, setCollapse] = useState(true);
+  const [expGaps, setExpGaps] = useState<Set<number>>(new Set());
 
   const leftRef = useRef<HTMLDivElement>(null);
   const rightRef = useRef<HTMLDivElement>(null);
@@ -185,6 +190,191 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
   const oldLines = useMemo(() => oldText.split("\n"), [oldText]);
   const newLines = useMemo(() => newText.split("\n"), [newText]);
 
+  // ----- aligned render model ---------------------------------------------
+  // The diff is sparse (-U3), but its hunk headers carry line numbers, so
+  // the unchanged stretches between hunks can be reconstructed: the whole
+  // file becomes a sequence of aligned rows, each pairing an old line and a
+  // new line (either side null where that side has no line there). Both
+  // panes render from this shared model, so left and right stay row-aligned
+  // (empty filler rows on the shorter side, GitHub Desktop style) and long
+  // context runs can collapse into an expandable bar.
+
+  // `g` marks rows synthesized from the inter-hunk gaps (vs. context lines
+  // inside a hunk) — only pure gap runs are collapsible, so the few context
+  // lines around each change stay visible in focus mode.
+  type AlnRow = { o: number | null; n: number | null; g?: boolean };
+  type ViewItem =
+    | { t: "row"; o: number | null; n: number | null; key: string }
+    | {
+        t: "gap";
+        idx: number;
+        start: number; // index into `aligned`
+        count: number;
+        firstN: number;
+        key: string;
+      };
+  const GAP_MIN = 8; // context runs longer than this become a collapsible bar
+
+  const aligned = useMemo<AlnRow[]>(() => {
+    const oldLen = oldLines.length;
+    const newLen = newLines.length;
+    const out: AlnRow[] = [];
+    const hunkIdxs: number[] = [];
+    for (let i = 0; i < diffLines.length; i++)
+      if (diffLines[i].kind === "hunk") hunkIdxs.push(i);
+    if (hunkIdxs.length === 0) {
+      // No hunks at all — pair the two files up straight (identical, or a
+      // synthesized all-adds diff for untracked files).
+      const k = Math.max(oldLen, newLen);
+      for (let i = 0; i < k; i++)
+        out.push({
+          o: i < oldLen ? i + 1 : null,
+          n: i < newLen ? i + 1 : null,
+        });
+      return out;
+    }
+    let o = 0;
+    let n = 0;
+    // Unchanged stretch between where we are and where the next hunk starts.
+    const gap = (oldCount: number, newCount: number) => {
+      const oc = Math.max(0, Math.min(oldCount, oldLen - o));
+      const nc = Math.max(0, Math.min(newCount, newLen - n));
+      const k = Math.max(oc, nc);
+      for (let i = 0; i < k; i++)
+        out.push({
+          o: i < oc ? o + 1 + i : null,
+          n: i < nc ? n + 1 + i : null,
+          g: true,
+        });
+      o += oc;
+      n += nc;
+    };
+    for (const h of hunkIdxs) {
+      const hd = diffLines[h];
+      // Hunk headers are stored as (start-1) — the number of lines before
+      // the hunk — and we have already consumed o/n of those.
+      gap((hd.oldLine ?? 0) - o, (hd.newLine ?? 0) - n);
+      let i = h + 1;
+      while (i < diffLines.length && diffLines[i].kind !== "hunk") {
+        const l = diffLines[i];
+        if (l.kind === "context") {
+          o = l.oldLine ?? o + 1;
+          n = l.newLine ?? n + 1;
+          out.push({ o, n });
+        } else if (l.kind === "del") {
+          o = l.oldLine ?? o + 1;
+          out.push({ o, n: null });
+        } else if (l.kind === "add") {
+          n = l.newLine ?? n + 1;
+          out.push({ o: null, n });
+        }
+        i++;
+      }
+    }
+    gap(oldLen - o, newLen - n);
+    return out;
+  }, [diffLines, oldLines, newLines]);
+
+  const toggleGap = useCallback((idx: number) => {
+    setExpGaps((prev) => {
+      const s = new Set(prev);
+      if (s.has(idx)) s.delete(idx);
+      else s.add(idx);
+      return s;
+    });
+  }, []);
+
+  const view = useMemo(() => {
+    const items: ViewItem[] = [];
+    // Rendered-row (0-based, left pane) for each 1-based new-file line —
+    // used for the row-based scroll sync and hunk jumps.
+    const leftRowOfNew = new Array<number>(newLines.length + 2).fill(-1);
+    let gapIdx = 0;
+    let r = 0;
+    let anyGap = false;
+    let i = 0;
+    while (i < aligned.length) {
+      const a = aligned[i];
+      if (a.o != null && a.n != null) {
+        // Runs mix gap-synthesized rows and in-hunk context rows; only an
+        // all-gap run is collapsible (hunk context stays visible).
+        const pureGap = a.g === true;
+        let j = i + 1;
+        while (
+          j < aligned.length &&
+          aligned[j].o != null &&
+          aligned[j].n != null &&
+          (aligned[j].g === true) === pureGap
+        )
+          j++;
+        const k = j - i;
+        const collapsible = pureGap && k > GAP_MIN;
+        if (collapsible) anyGap = true;
+        if (collapse && collapsible) {
+          // The bar always marks the run; expanded runs also render their
+          // rows below it.
+          items.push({
+            t: "gap",
+            idx: gapIdx,
+            start: i,
+            count: k,
+            firstN: a.n,
+            key: `g${gapIdx}`,
+          });
+          const barRow = r;
+          if (expGaps.has(gapIdx)) {
+            for (let x = i; x < j; x++) {
+              items.push({ t: "row", o: aligned[x].o, n: aligned[x].n, key: `r${x}` });
+              leftRowOfNew[aligned[x].n!] = barRow + 1 + (x - i);
+            }
+            r += 1 + (j - i);
+          } else {
+            // Bar stands in for the whole run.
+            for (let x = i; x < j; x++) leftRowOfNew[aligned[x].n!] = barRow;
+            r++;
+          }
+        } else {
+          for (let x = i; x < j; x++) {
+            items.push({ t: "row", o: aligned[x].o, n: aligned[x].n, key: `r${x}` });
+            leftRowOfNew[aligned[x].n!] = r;
+            r++;
+          }
+        }
+        gapIdx++;
+        i = j;
+      } else {
+        items.push({ t: "row", o: a.o, n: a.n, key: `r${i}` });
+        if (a.n != null) leftRowOfNew[a.n] = r;
+        r++;
+        i++;
+      }
+    }
+    // Inverse map: which new-file line each left-pane row corresponds to
+    // (old-only / filler rows inherit the previous row's line).
+    const newOfLeftRow = new Array<number>(items.length);
+    let last = 1;
+    for (let x = 0; x < items.length; x++) {
+      const it = items[x];
+      if (it.t === "row" && it.n != null) last = it.n;
+      else if (it.t === "gap") last = it.firstN;
+      newOfLeftRow[x] = last;
+    }
+    // Commit mode: rendered-row (right pane) for each new-file line — the
+    // right pane renders the same items sequence.
+    const rightRowOfNew = new Array<number>(newLines.length + 2).fill(-1);
+    r = 0;
+    for (const it of items) {
+      if (it.t === "row") {
+        if (it.n != null) rightRowOfNew[it.n] = r;
+      } else {
+        for (let x = it.start; x < it.start + it.count; x++)
+          rightRowOfNew[aligned[x].n!] = r;
+      }
+      r++;
+    }
+    return { items, leftRowOfNew, newOfLeftRow, rightRowOfNew, anyGap };
+  }, [aligned, newLines, collapse, expGaps]);
+
   // ----- word-level highlighting ----------------------------------------
   // Pair deleted/added lines within each hunk (kth del with kth add) and
   // run a word LCS on each pair. Computed once per load and cached.
@@ -255,12 +445,22 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
           : Math.min(hunkAnchors.length - 1, Math.max(0, hunkIdx + dir));
       setHunkIdx(next);
       const line = hunkAnchors[next];
-      const target = commit ? rightRef.current : taRef.current;
-      if (target) target.scrollTop = Math.max(0, (line - 4) * LINE_H);
+      if (commit) {
+        // The right pane renders the aligned model, so a line number is not
+        // a rendered-row index — look it up (collapsed gaps land on the bar).
+        const row = view.rightRowOfNew[line];
+        const target = rightRef.current;
+        if (target)
+          target.scrollTop =
+            Math.max(0, (row >= 0 ? row : line - 1) - 4) * LINE_H;
+      } else {
+        const target = taRef.current;
+        if (target) target.scrollTop = Math.max(0, (line - 4) * LINE_H);
+      }
       setFlashLine(line);
       window.setTimeout(() => setFlashLine((v) => (v === line ? null : v)), 700);
     },
-    [hunkAnchors, hunkIdx, commit]
+    [hunkAnchors, hunkIdx, commit, view]
   );
 
   const onRootKeyDown = (e: React.KeyboardEvent) => {
@@ -283,10 +483,16 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     const g = ghostRef.current;
     if (g)
       g.style.transform = `translate(${-t.scrollLeft}px, ${-t.scrollTop}px)`;
-    if (leftRef.current && !syncing.current) {
+    const l = leftRef.current;
+    if (l && !syncing.current) {
       syncing.current = true;
-      leftRef.current.scrollTop = t.scrollTop;
-      leftRef.current.scrollLeft = t.scrollLeft;
+      // The left pane renders the aligned (possibly collapsed) model, so a
+      // pixel copy would drift once lines are added/removed. Map the new
+      // line at the top of the viewport to its rendered row instead.
+      const topNew = Math.floor(t.scrollTop / LINE_H) + 1;
+      const row = view.leftRowOfNew[topNew] ?? 0;
+      l.scrollTop = Math.max(0, row) * LINE_H;
+      l.scrollLeft = t.scrollLeft;
       requestAnimationFrame(() => (syncing.current = false));
     }
   };
@@ -302,11 +508,20 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
   const onLeftScroll = () => {
     const l = leftRef.current;
     const r = rightScroller();
-    if (l && r && !syncing.current) {
-      syncing.current = true;
+    if (!l || !r || syncing.current) return;
+    syncing.current = true;
+    requestAnimationFrame(() => (syncing.current = false));
+    if (commit) {
+      // Commit mode: both panes render the same items — pixel copy is exact.
       r.scrollTop = l.scrollTop;
       r.scrollLeft = l.scrollLeft;
-      requestAnimationFrame(() => (syncing.current = false));
+    } else {
+      // Working mode: map the rendered row at the top of the left viewport
+      // back to its new-file line in the (uncollapsed) textarea.
+      const row = Math.floor(l.scrollTop / LINE_H);
+      const n = view.newOfLeftRow[row] ?? 1;
+      r.scrollTop = (n - 1) * LINE_H;
+      r.scrollLeft = l.scrollLeft;
     }
   };
 
@@ -583,6 +798,68 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     );
   }
 
+  // One rendered row per aligned row. Filler rows (one side has no line
+  // there) keep the panes row-aligned, like GitHub Desktop's empty blocks.
+  const renderLeftItem = (it: ViewItem) => {
+    if (it.t === "gap")
+      return (
+        <GapBar
+          key={it.key}
+          idx={it.idx}
+          count={it.count}
+          expanded={expGaps.has(it.idx)}
+          onToggle={toggleGap}
+        />
+      );
+    if (it.o == null)
+      return <div key={it.key} className="diff-row diff-empty" />;
+    if (delLines.has(it.o))
+      return (
+        <DiffRow
+          key={it.key}
+          line={it.o}
+          text={oldLines[it.o - 1] ?? ""}
+          pre="- "
+          change="del"
+          interactive
+          sel={selDel.has(it.o)}
+          hov={isHov("del", it.o)}
+          ranges={wordMap.o.get(it.o)}
+        />
+      );
+    return <PlainRow key={it.key} line={it.o} text={oldLines[it.o - 1] ?? ""} />;
+  };
+  const renderRightItem = (it: ViewItem) => {
+    if (it.t === "gap")
+      return (
+        <GapBar
+          key={it.key}
+          idx={it.idx}
+          count={it.count}
+          expanded={expGaps.has(it.idx)}
+          onToggle={toggleGap}
+        />
+      );
+    if (it.n == null)
+      return <div key={it.key} className="diff-row diff-empty" />;
+    if (addLines.has(it.n))
+      return (
+        <DiffRow
+          key={it.key}
+          line={it.n}
+          text={newLines[it.n - 1] ?? ""}
+          pre="+ "
+          change="add"
+          interactive={false}
+          sel={false}
+          hov={false}
+          flash={flashLine === it.n}
+          ranges={wordMap.n.get(it.n)}
+        />
+      );
+    return <PlainRow key={it.key} line={it.n} text={newLines[it.n - 1] ?? ""} />;
+  };
+
   return (
     <div className="diff-view" onKeyDown={onRootKeyDown}>
       <div className="diff-view-header">
@@ -622,6 +899,24 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
             ▼
           </button>
         </span>
+        {view.anyGap && (
+          <button
+            className={`btn btn-ghost btn-sm diff-allbtn ${
+              collapse ? "active" : ""
+            }`}
+            title={
+              collapse
+                ? "Show every unchanged line"
+                : "Collapse long runs of unchanged lines"
+            }
+            onClick={() => {
+              setCollapse(!collapse);
+              if (collapse) setExpGaps(new Set());
+            }}
+          >
+            {collapse ? "show all" : "focus"}
+          </button>
+        )}
         {!commit && delLines.size > 0 && (
           <button
             className={`btn btn-ghost btn-sm diff-allbtn ${
@@ -698,23 +993,7 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
               onMouseOver={onLeftOver}
               onMouseOut={onRowsOut}
             >
-              {oldLines.map((t, i) =>
-                delLines.has(i + 1) ? (
-                  <DiffRow
-                    key={i}
-                    line={i + 1}
-                    text={t}
-                    pre="- "
-                    change="del"
-                    interactive
-                    sel={selDel.has(i + 1)}
-                    hov={isHov("del", i + 1)}
-                    ranges={wordMap.o.get(i + 1)}
-                  />
-                ) : (
-                  <PlainRow key={i} line={i + 1} text={t} />
-                )
-              )}
+              {view.items.map(renderLeftItem)}
             </div>
           </div>
 
@@ -726,24 +1005,7 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
               onScroll={onRightScroll}
             >
               <div className="diff-rows">
-                {newLines.map((t, i) =>
-                  addLines.has(i + 1) ? (
-                    <DiffRow
-                      key={i}
-                      line={i + 1}
-                      text={t}
-                      pre="+ "
-                      change="add"
-                      interactive={false}
-                      sel={false}
-                      hov={false}
-                      flash={flashLine === i + 1}
-                      ranges={wordMap.n.get(i + 1)}
-                    />
-                  ) : (
-                    <PlainRow key={i} line={i + 1} text={t} />
-                  )
-                )}
+                {view.items.map(renderRightItem)}
               </div>
             </div>
           ) : (
@@ -798,6 +1060,38 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     </div>
   );
 }
+
+/**
+ * A collapsed run of unchanged lines. Exactly one row tall so both panes
+ * stay aligned; click to expand the hidden lines (or hide them again).
+ */
+const GapBar = memo(function GapBar({
+  idx,
+  count,
+  expanded,
+  onToggle,
+}: {
+  idx: number;
+  count: number;
+  expanded: boolean;
+  onToggle: (idx: number) => void;
+}) {
+  return (
+    <div
+      className={`diff-gap${expanded ? " open" : ""}`}
+      onClick={() => onToggle(idx)}
+      title={
+        expanded
+          ? "Click to hide the unchanged lines"
+          : "Click to show the unchanged lines"
+      }
+    >
+      {expanded
+        ? `⌃ ${count.toLocaleString()} unchanged — click to hide`
+        : `⋯ ${count.toLocaleString()} unchanged ⋯`}
+    </div>
+  );
+});
 
 /**
  * An unchanged diff row. Memoized — only re-renders if its text changes.
