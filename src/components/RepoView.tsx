@@ -261,8 +261,7 @@ export default function RepoView({ repo }: { repo: Repo }) {
           } — resolve them in Changes`
         );
       } else if (ms.inMerge) {
-        setTab("changes");
-        showToast("Merging — finish or abort it in Changes");
+        showToast("Pulled — a merge is in progress; your next commit finishes it");
       } else {
         showToast("Pulled");
       }
@@ -298,18 +297,18 @@ export default function RepoView({ repo }: { repo: Repo }) {
       const ms = await git.mergeStatus(repo.path);
       setMerge(ms);
       setLastSynced(Date.now());
-      if (ms.inMerge) {
+      if (ms.inMerge && ms.conflicts.length > 0) {
         setTab("changes");
         showToast(
-          ms.conflicts.length > 0
-            ? `Pull finished with ${ms.conflicts.length} conflict${
-                ms.conflicts.length === 1 ? "" : "s"
-              } — resolve them in Changes`
-            : "Merging — finish or abort it in Changes"
+          `Pull finished with ${ms.conflicts.length} conflict${
+            ms.conflicts.length === 1 ? "" : "s"
+          } — resolve them in Changes`
         );
         await refresh();
         return;
       }
+      if (ms.inMerge)
+        showToast("Note: a merge is in progress — your next commit finishes it");
       setUpstreamDiff(null);
       setBusy("Pushing…");
       await git.push(repo.path);
@@ -392,7 +391,10 @@ export default function RepoView({ repo }: { repo: Repo }) {
   // individual actions.
   const ahead = status?.ahead ?? 0;
   const behind = status?.behind ?? 0;
-  const merging = merge?.inMerge ?? false;
+  // Only real conflicts block syncing. A merge with 0 conflicts is just
+  // waiting on a commit — the next normal commit completes it.
+  const merging =
+    (merge?.inMerge ?? false) && (merge?.conflicts.length ?? 0) > 0;
   const syncLabel =
     ahead > 0 && behind > 0
       ? "Pull and Push"

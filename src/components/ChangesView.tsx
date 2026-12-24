@@ -351,19 +351,16 @@ export default function ChangesView({ repo, onRefresh }: Props) {
           SVN working copy — commit through the engine. Update folders from
           the header, and save your file edits here.
         </div>
-      ) : merge ? (
+      ) : merge && merge.conflicts.length > 0 ? (
         <div className="merge-panel">
           <div className="merge-title">
-            {merge.conflicts.length > 0
-              ? `Merging origin · ${merge.conflicts.length} unresolved conflict${
-                  merge.conflicts.length === 1 ? "" : "s"
-                }`
-              : "Merging origin · ready to complete"}
+            Merging origin · {merge.conflicts.length} unresolved conflict
+            {merge.conflicts.length === 1 ? "" : "s"}
           </div>
           <div className="merge-hint">
-            {merge.conflicts.length > 0
-              ? "Open a red-marked file (double-click), remove the &lt;&lt;&lt;&lt;&lt; / ====== / &gt;&gt;&gt;&gt;&gt; markers, save, then right-click the row → “Mark conflict resolved”."
-              : "All conflicts are resolved. Completing the merge creates the merge commit, or abort to go back to how things were."}
+            Open a red-marked file (double-click), remove the &lt;&lt;&lt;&lt;&lt; /
+            ====== / &gt;&gt;&gt;&gt;&gt; markers, save, then right-click the row →
+            “Mark conflict resolved”.
           </div>
           <div className="merge-actions">
             <button className="btn btn-ghost" onClick={abortMerge}>
