@@ -608,12 +608,6 @@ export default function Sidebar() {
                 {selected.size} selected
               </span>
               <button
-                className="selection-action"
-                onClick={() => openBulkAliasDialog([...selected])}
-              >
-                Prefix/suffix…
-              </button>
-              <button
                 className="selection-clear"
                 title="Clear selection (Esc)"
                 onClick={() => setSelected(new Set())}
@@ -700,6 +694,21 @@ export default function Sidebar() {
             Open in File Explorer
           </button>
           <div className="ctx-menu-sep" />
+          <button
+            className="ctx-menu-item"
+            onClick={() => {
+              // If this repo is part of a multi-selection, alias the whole
+              // selection; otherwise just this repo.
+              const targets =
+                selected.size > 1 && selected.has(ctxRepo.repo.id)
+                  ? [...selected]
+                  : [ctxRepo.repo.id];
+              openBulkAliasDialog(targets);
+              setCtxRepo(null);
+            }}
+          >
+            Create aliases…
+          </button>
           <button
             className="ctx-menu-item"
             onClick={() => {

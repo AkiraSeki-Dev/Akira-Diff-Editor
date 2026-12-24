@@ -4,7 +4,7 @@ import Modal from "./Modal";
 
 /**
  * Bulk display-name editing: sets the same prefix/suffix on every
- * repo in a shift-click multi-selection.
+ * repo in a multi-selection (or a single repo).
  */
 export default function BulkAliasDialog() {
   const ids = useAppStore((s) => s.aliasBulkIds);
@@ -17,11 +17,17 @@ export default function BulkAliasDialog() {
   const [suffix, setSuffix] = useState("");
 
   useEffect(() => {
-    if (ids) {
+    if (!ids) return;
+    // For a single target, start from its current alias.
+    const only = repos.find((r) => r.id === ids[0]);
+    if (ids.length === 1 && only) {
+      setPrefix(only.aliasPrefix ?? "");
+      setSuffix(only.aliasSuffix ?? "");
+    } else {
       setPrefix("");
       setSuffix("");
     }
-  }, [ids]);
+  }, [ids, repos]);
 
   if (!ids || ids.length === 0) return null;
   const targets = repos.filter((r) => ids.includes(r.id));
@@ -44,7 +50,12 @@ export default function BulkAliasDialog() {
   };
 
   return (
-    <Modal title={`Display name — ${targets.length} repos`} onClose={close}>
+    <Modal
+      title={`Display name — ${
+        targets.length > 1 ? `${targets.length} repos` : targets[0].name
+      }`}
+      onClose={close}
+    >
       <div className="alias-preview-row">
         <span className="alias-part alias-prefix">{prefix}</span>
         <span className="alias-part alias-name">
@@ -78,15 +89,16 @@ export default function BulkAliasDialog() {
         </div>
       </div>
       <div className="settings-hint">
-        The same prefix/suffix is applied to all {targets.length} selected
-        repos — their folder names stay as-is.
+        {targets.length > 1
+          ? `The same prefix/suffix is applied to all ${targets.length} selected repos — their folder names stay as-is.`
+          : "Only the prefix/suffix changes — the repo name stays as-is."}
       </div>
       <div className="modal-actions">
         <button className="btn btn-ghost" onClick={close}>
           Cancel
         </button>
         <button className="btn btn-primary" onClick={save}>
-          Apply to {targets.length}
+          {targets.length > 1 ? `Apply to ${targets.length}` : "Apply"}
         </button>
       </div>
     </Modal>
