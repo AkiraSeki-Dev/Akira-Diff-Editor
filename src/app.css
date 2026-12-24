@@ -1414,9 +1414,12 @@ body.resizing-col * {
 .diff-gcell-n.on {
   background: rgba(46, 160, 67, 0.3);
 }
-/* The row carrying the block's tick — its number reads brighter. */
-.diff-gcell.tick {
-  color: var(--color-text-primary);
+/* The row carrying the block's tick — a brighter red/green highlight. */
+.diff-gcell-o.on.tick {
+  background: rgba(248, 81, 73, 0.5);
+}
+.diff-gcell-n.on.tick {
+  background: rgba(46, 160, 67, 0.5);
 }
 /* Gutter hover preview — the block a click would toggle. Brighter than
    .sel so the preview reads as "about to change". */
