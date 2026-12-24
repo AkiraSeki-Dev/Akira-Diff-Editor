@@ -35,8 +35,12 @@ const MAX_CELLS = 60_000;
  * the word diff then "highlights" the difference between lines that were
  * never really changed relative to each other.
  *
- * Returns [oldLine, newLine] pairs; lines below the similarity threshold are
- * left unpaired (they render as plain changed rows).
+ * Lines that stay unpaired after the similarity pass are then glued up
+ * positionally (i-th leftover del with i-th leftover add) — GitHub pairs
+ * every line of the shorter side, so blank filler rows only appear on the
+ * side that actually has excess lines.
+ *
+ * Returns [oldLine, newLine] pairs sorted by old line number.
  */
 export function matchRuns(
   dels: number[],
@@ -119,6 +123,36 @@ export function matchRuns(
     }
   }
   out.reverse();
+
+  // Leftover gluing: pair each unpaired del with the next unpaired add so the
+  // run renders as changed-pair rows (whole-line tint, no blank cells).
+  // Glue segment by segment between the similarity pairs so the result stays
+  // order-preserving — a glued pair must not cross a similarity pair (that
+  // would scramble the new-file line order in the right pane).
+  const forced = out;
+  const fD = new Set(forced.map((p) => p[0]));
+  const fA = new Set(forced.map((p) => p[1]));
+  const leftD = dels.filter((d) => !fD.has(d));
+  const leftA = adds.filter((a) => !fA.has(a));
+  const glued: Array<[number, number]> = [];
+  let di = 0;
+  let ai = 0;
+  for (const [d, a] of forced) {
+    let dEnd = di;
+    while (dEnd < leftD.length && leftD[dEnd] < d) dEnd++;
+    let aEnd = ai;
+    while (aEnd < leftA.length && leftA[aEnd] < a) aEnd++;
+    const count = Math.min(dEnd - di, aEnd - ai);
+    for (let k = 0; k < count; k++)
+      glued.push([leftD[di + k], leftA[ai + k]]);
+    di = dEnd;
+    ai = aEnd;
+  }
+  const tail = Math.min(leftD.length - di, leftA.length - ai);
+  for (let k = 0; k < tail; k++)
+    glued.push([leftD[di + k], leftA[ai + k]]);
+  out.push(...glued);
+  out.sort((x, y) => x[0] - y[0]);
   return out;
 }
 
