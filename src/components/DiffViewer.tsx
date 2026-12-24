@@ -310,7 +310,11 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
         const k = j - i;
         const collapsible = pureGap && k > GAP_MIN;
         if (collapsible) anyGap = true;
-        if (collapse && collapsible) {
+        // Collapse is commit-view only: in the editable view the right pane
+        // is a plain textarea that can't skip lines, so a collapsed left
+        // pane would sit next to the uncollapsed right one and the rows
+        // would visibly disagree below the bar.
+        if (commit && collapse && collapsible) {
           // The bar always marks the run; expanded runs also render their
           // rows below it.
           items.push({
@@ -373,7 +377,7 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
       r++;
     }
     return { items, leftRowOfNew, newOfLeftRow, rightRowOfNew, anyGap };
-  }, [aligned, newLines, collapse, expGaps]);
+  }, [aligned, newLines, commit, collapse, expGaps]);
 
   // ----- word-level highlighting ----------------------------------------
   // Pair deleted/added lines within each hunk (kth del with kth add) and
@@ -899,7 +903,7 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
             ▼
           </button>
         </span>
-        {view.anyGap && (
+        {commit && view.anyGap && (
           <button
             className={`btn btn-ghost btn-sm diff-allbtn ${
               collapse ? "active" : ""
