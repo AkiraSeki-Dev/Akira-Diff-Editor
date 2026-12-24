@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { useAppStore } from "./store/useAppStore";
 import { deriveTheme } from "./lib/color";
 import Sidebar from "./components/Sidebar";
@@ -7,6 +8,7 @@ import RepoView from "./components/RepoView";
 import CloneDialog from "./components/CloneDialog";
 import AliasDialog from "./components/AliasDialog";
 import SettingsDialog from "./components/SettingsDialog";
+import GitProgressOverlay from "./components/GitProgressOverlay";
 import Toast from "./components/Toast";
 
 export default function App() {
@@ -18,6 +20,17 @@ export default function App() {
   // Restore the persisted repo list once on startup.
   useEffect(() => {
     useAppStore.getState().initRepos();
+  }, []);
+
+  // Live git progress (clone/pull) streamed from the backend.
+  useEffect(() => {
+    const un = listen<{ phase: "clone" | "pull"; line: string }>(
+      "git-progress",
+      (e) => useAppStore.getState().setGitProgress(e.payload)
+    );
+    return () => {
+      void un.then((f) => f());
+    };
   }, []);
 
   // Suppress the webview's native right-click menu (Refresh / Inspect /
@@ -51,6 +64,7 @@ export default function App() {
       <CloneDialog />
       <AliasDialog />
       <SettingsDialog />
+      <GitProgressOverlay />
       <Toast />
     </div>
   );

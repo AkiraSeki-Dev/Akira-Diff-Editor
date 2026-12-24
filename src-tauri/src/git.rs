@@ -6,8 +6,10 @@
 //! of its hidden helper macros, which rustc 1.100 rejects (E0255).
 
 use serde::Serialize;
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use tauri::{AppHandle, Emitter};
 
 // ---------- helpers ----------
 
@@ -42,6 +44,77 @@ where
     tauri::async_runtime::spawn_blocking(f)
         .await
         .map_err(|e| e.to_string())?
+}
+
+/// Payload for the `git-progress` event streamed to the frontend while
+/// clone/pull run.
+#[derive(Serialize, Clone)]
+struct GitProgressEvent {
+    phase: String,
+    line: String,
+}
+
+/// Like `run_git` but streams stderr progress lines to the frontend as
+/// they arrive (`git-progress` event) — for long network operations.
+/// Git rewrites progress with `\r`, so chunks are split on both `\r`
+/// and `\n`.
+fn run_git_progress(
+    app: &AppHandle,
+    repo: Option<&str>,
+    args: &[String],
+    phase: &str,
+) -> Result<String, String> {
+    let mut cmd = Command::new("git");
+    cmd.args(args);
+    if let Some(dir) = repo {
+        cmd.current_dir(dir);
+    }
+    cmd.stdout(Stdio::piped());
+    cmd.stderr(Stdio::piped());
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("failed to run git: {e}"))?;
+    let mut stdout = child.stdout.take().unwrap();
+    let stderr = child.stderr.take().unwrap();
+
+    // Drain stdout on a thread so a chatty command can't deadlock us
+    // while we read stderr.
+    let out_thread = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = Read::read_to_end(&mut stdout, &mut buf);
+        buf
+    });
+
+    let mut last_line = String::from("git command failed");
+    for chunk in BufReader::new(stderr).split(b'\n') {
+        let chunk = match chunk {
+            Ok(c) => c,
+            Err(_) => break,
+        };
+        for part in chunk.split(|&b| b == b'\r') {
+            let s = String::from_utf8_lossy(part).trim().to_string();
+            if s.is_empty() {
+                continue;
+            }
+            last_line = s.clone();
+            let _ = app.emit(
+                "git-progress",
+                GitProgressEvent {
+                    phase: phase.to_string(),
+                    line: s,
+                },
+            );
+        }
+    }
+
+    let status = child.wait().map_err(|e| e.to_string())?;
+    let out = out_thread.join().unwrap_or_default();
+    let stdout = String::from_utf8_lossy(&out).to_string();
+    if status.success() {
+        Ok(stdout)
+    } else {
+        Err(last_line)
+    }
 }
 
 /// Like `run_git` but keeps stdout as raw bytes (for binary file content).
@@ -881,21 +954,24 @@ fn repo_push_sync(repo: String) -> Result<String, String> {
 }
 
 #[tauri::command]
-pub(crate) async fn repo_pull(repo: String) -> Result<String, String> {
-    block(move || repo_pull_sync(repo)).await
-}
-
-fn repo_pull_sync(repo: String) -> Result<String, String> {
-    match run_git(Some(&repo), &[arg("pull"), arg("--ff-only")]) {
-        Ok(out) => Ok(out.trim().to_string()),
-        Err(_) => {
-            // Diverged histories — do a real merge. On conflict the
-            // command errors but the working tree stays in a merge
-            // state; `repo_merge_status` then reports the conflicts.
-            let out = run_git(Some(&repo), &[arg("pull")])?;
-            Ok(out.trim().to_string())
+pub(crate) async fn repo_pull(app: AppHandle, repo: String) -> Result<String, String> {
+    block(move || {
+        let pull = |args: &[&str]| -> Result<String, String> {
+            let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+            run_git_progress(&app, Some(&repo), &args, "pull")
+        };
+        match pull(&["pull", "--ff-only", "--progress"]) {
+            Ok(out) => Ok(out.trim().to_string()),
+            Err(_) => {
+                // Diverged histories — do a real merge. On conflict the
+                // command errors but the working tree stays in a merge
+                // state; `repo_merge_status` then reports the conflicts.
+                let out = pull(&["pull", "--progress"])?;
+                Ok(out.trim().to_string())
+            }
         }
-    }
+    })
+    .await
 }
 
 #[derive(Serialize, Clone)]
@@ -1272,13 +1348,21 @@ fn repo_reorder_sync(repo: String, sha: String, dir: String) -> Result<String, S
 }
 
 #[tauri::command]
-pub(crate) async fn repo_clone(url: String, dest: String) -> Result<String, String> {
-    block(move || repo_clone_sync(url, dest)).await
-}
-
-fn repo_clone_sync(url: String, dest: String) -> Result<String, String> {
-    run_git(None, &[arg("clone"), arg(&url), arg(&dest)])?;
-    Ok(dest)
+pub(crate) async fn repo_clone(
+    app: AppHandle,
+    url: String,
+    dest: String,
+) -> Result<String, String> {
+    block(move || {
+        run_git_progress(
+            &app,
+            None,
+            &[arg("clone"), arg("--progress"), arg(&url), arg(&dest)],
+            "clone",
+        )?;
+        Ok(dest)
+    })
+    .await
 }
 
 /// Fetch a file's content from one of: "head" (HEAD), "index" (staged),

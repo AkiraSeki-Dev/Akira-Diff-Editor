@@ -59,6 +59,8 @@ export default function RepoView({ repo }: { repo: Repo }) {
   const updateRepo = useAppStore((s) => s.updateRepo);
   const setBusy = useAppStore((s) => s.setBusy);
   const busy = useAppStore((s) => s.busy);
+  const gitProgress = useAppStore((s) => s.gitProgress);
+  const setGitProgress = useAppStore((s) => s.setGitProgress);
 
   const [branches, setBranches] = useState<string[]>([]);
   const [branchMenuOpen, setBranchMenuOpen] = useState(false);
@@ -249,6 +251,7 @@ export default function RepoView({ repo }: { repo: Repo }) {
   // the merge is then in progress and the Changes tab shows what's wrong.
   const doPull = async () => {
     setBusy("Pulling…");
+    setGitProgress({ phase: "pull", line: "Fetching from origin…" });
     try {
       await git.pull(repo.path).catch(() => null);
       const ms = await git.mergeStatus(repo.path);
@@ -271,6 +274,7 @@ export default function RepoView({ repo }: { repo: Repo }) {
     } catch (e) {
       showToast(`Pull failed: ${String(e)}`);
     } finally {
+      setGitProgress(null);
       setBusy(null);
     }
   };
@@ -294,6 +298,7 @@ export default function RepoView({ repo }: { repo: Repo }) {
   // A conflicted pull stops the sequence so the merge can be resolved.
   const doPullAndPush = async () => {
     setBusy("Pulling…");
+    setGitProgress({ phase: "pull", line: "Fetching from origin…" });
     try {
       await git.pull(repo.path).catch(() => null);
       const ms = await git.mergeStatus(repo.path);
@@ -319,6 +324,7 @@ export default function RepoView({ repo }: { repo: Repo }) {
     } catch (e) {
       showToast(`Pull & push failed: ${String(e)}`);
     } finally {
+      setGitProgress(null);
       setBusy(null);
     }
   };
@@ -436,6 +442,15 @@ export default function RepoView({ repo }: { repo: Repo }) {
           : lastSynced === null
             ? "Fetch from origin"
             : `Fetch from origin (last fetched ${timeAgo(lastSynced)})`;
+  // Live pull percentage, e.g. "Receiving objects: 52% (…)" → 52.
+  const pullPct =
+    gitProgress?.phase === "pull"
+      ? (() => {
+          const m = gitProgress.line.match(/(\d{1,3})\s*%/);
+          return m ? parseInt(m[1], 10) : null;
+        })()
+      : undefined;
+  const pullActive = gitProgress?.phase === "pull";
   const syncButton = (
     <div className="header-sync">
       <button
@@ -444,13 +459,21 @@ export default function RepoView({ repo }: { repo: Repo }) {
         disabled={busy !== null || merging}
         title={syncTitle}
       >
-        <span className="hb-icon">{syncIcon}</span>
+        {pullActive ? (
+          <span className="hb-spin" />
+        ) : (
+          <span className="hb-icon">{syncIcon}</span>
+        )}
         <span className="hb-text">
-          <span className="hb-strong">{syncLabel}</span>
+          <span className="hb-strong">
+            {pullActive ? `Pulling${pullPct !== null ? ` ${pullPct}%` : "…"}` : syncLabel}
+          </span>
           <span className="hb-weak">
-            {lastSynced === null
-              ? "Not fetched yet"
-              : `Last fetched ${timeAgo(lastSynced)}`}
+            {pullActive
+              ? gitProgress.line
+              : lastSynced === null
+                ? "Not fetched yet"
+                : `Last fetched ${timeAgo(lastSynced)}`}
           </span>
         </span>
         {ahead > 0 && <span className="sync-pill">{ahead} ↑</span>}

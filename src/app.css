@@ -1733,6 +1733,83 @@ body.resizing-col * {
   padding: 24px 12px;
   line-height: 1.6;
 }
+/* ---------- Git progress (clone overlay / pull indicator) ---------- */
+
+.git-progress-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.55);
+}
+.gp-card {
+  width: 480px;
+  max-width: 80vw;
+  text-align: center;
+  color: var(--color-text-primary);
+}
+.gp-title {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: 18px;
+  font-weight: 500;
+  margin-bottom: 18px;
+}
+.gp-icon {
+  flex: none;
+  color: var(--color-text-secondary);
+}
+.gp-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--color-surface-raised);
+  overflow: hidden;
+}
+.gp-fill {
+  height: 100%;
+  border-radius: 3px;
+  background: var(--color-accent);
+  transition: width 0.3s ease;
+}
+.gp-fill.gp-indet {
+  width: 30%;
+  animation: gp-sweep 1.2s ease-in-out infinite;
+}
+@keyframes gp-sweep {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(440%);
+  }
+}
+.gp-detail {
+  margin-top: 12px;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Header sync button: spinner + live percent while a pull is running */
+.hb-spin {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border: 2px solid var(--color-border);
+  border-top-color: var(--color-accent);
+  border-radius: 50%;
+  animation: hb-rotate 0.8s linear infinite;
+}
+@keyframes hb-rotate {
+  to {
+    transform: rotate(360deg);
+  }
+}
 .clone-localrow {
   display: flex;
   gap: 8px;

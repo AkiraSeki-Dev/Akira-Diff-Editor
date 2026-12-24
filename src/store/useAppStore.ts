@@ -100,6 +100,8 @@ interface AppState {
   historyFile: string | null;
   loading: boolean;
   busy: string | null;
+  /** Live git progress from the `git-progress` event (clone/pull). */
+  gitProgress: { phase: "clone" | "pull"; line: string } | null;
   cloneDialogOpen: boolean;
   aliasDialogRepoId: string | null;
   toast: string | null;
@@ -144,6 +146,9 @@ interface AppState {
   setDiff: (d: DiffLine[]) => void;
   setLoading: (b: boolean) => void;
   setBusy: (label: string | null) => void;
+  setGitProgress: (
+    p: { phase: "clone" | "pull"; line: string } | null
+  ) => void;
   setCloneDialogOpen: (b: boolean) => void;
   showToast: (message: string) => void;
 }
@@ -174,6 +179,7 @@ export const useAppStore = create<AppState>((set) => ({
   historyFile: null,
   loading: false,
   busy: null,
+  gitProgress: null,
   cloneDialogOpen: false,
   aliasDialogRepoId: null,
   toast: null,
@@ -281,6 +287,7 @@ export const useAppStore = create<AppState>((set) => ({
   setDiff: (d) => set({ diff: d }),
   setLoading: (b) => set({ loading: b }),
   setBusy: (label) => set({ busy: label }),
+  setGitProgress: (p) => set({ gitProgress: p }),
   setCloneDialogOpen: (b) => set({ cloneDialogOpen: b }),
 
   showToast: (message) => {
