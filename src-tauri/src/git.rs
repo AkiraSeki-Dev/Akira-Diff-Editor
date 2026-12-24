@@ -466,6 +466,41 @@ fn repo_open_sync(path: String) -> Result<String, String> {
     Ok(out.trim().to_string())
 }
 
+/// Remove a repo's local folder from disk. Refuses to touch anything
+/// that is not a git worktree or SVN working-copy root.
+#[tauri::command]
+pub(crate) async fn repo_delete_local(path: String) -> Result<String, String> {
+    block(move || {
+        let p = PathBuf::from(&path);
+        let p = p
+            .canonicalize()
+            .map_err(|e| format!("no such folder: {e}"))?;
+        if !p.is_dir() {
+            return Err("not a folder".to_string());
+        }
+        let is_git = run_git(
+            Some(&p.to_string_lossy()),
+            &[arg("rev-parse"), arg("--show-toplevel")],
+        )
+        .map(|t| t.trim() == p.to_str().unwrap_or(""))
+        .unwrap_or(false);
+        let is_svn = Command::new("svn")
+            .current_dir(&p)
+            .arg("info")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if !is_git && !is_svn {
+            return Err("not a git or SVN repository root".to_string());
+        }
+        std::fs::remove_dir_all(&p).map_err(|e| format!("delete failed: {e}"))?;
+        Ok(p.to_string_lossy().to_string())
+    })
+    .await
+}
+
 /// Origin's URL, or "" when the repo has no origin remote.
 #[tauri::command]
 pub(crate) async fn repo_remote_url(repo: String) -> Result<String, String> {

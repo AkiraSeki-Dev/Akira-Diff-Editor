@@ -34,6 +34,7 @@ pub fn run() {
             app_info,
             git::repo_open,
             git::repo_remote_url,
+            git::repo_delete_local,
             git::repo_status,
             git::repo_branches,
             git::repo_checkout,

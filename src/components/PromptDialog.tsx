@@ -13,7 +13,9 @@ interface Props {
   };
   /** Choice mode: resolves with the clicked option's value. */
   choices?: { label: string; value: string; hint?: string; danger?: boolean }[];
-  onResolve: (value: string) => void;
+  /** Optional checkbox; its state is passed to onResolve as the 2nd arg. */
+  checkbox?: { label: string };
+  onResolve: (value: string, checked?: boolean) => void;
   onClose: () => void;
 }
 
@@ -27,10 +29,12 @@ export default function PromptDialog({
   message,
   input,
   choices,
+  checkbox,
   onResolve,
   onClose,
 }: Props) {
   const [value, setValue] = useState(input?.initial ?? "");
+  const [checked, setChecked] = useState(false);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -46,7 +50,7 @@ export default function PromptDialog({
         return;
       }
     }
-    onResolve(value);
+    onResolve(value, checkbox ? checked : undefined);
   };
 
   return (
@@ -63,6 +67,16 @@ export default function PromptDialog({
             onChange={(e) => setValue(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && submit()}
           />
+        )}
+        {checkbox && (
+          <label className="prompt-checkbox">
+            <input
+              type="checkbox"
+              checked={checked}
+              onChange={(e) => setChecked(e.target.checked)}
+            />
+            {checkbox.label}
+          </label>
         )}
         {choices && (
           <div className="prompt-choices">

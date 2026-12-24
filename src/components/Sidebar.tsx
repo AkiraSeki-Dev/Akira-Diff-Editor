@@ -82,6 +82,10 @@ export default function Sidebar() {
   } | null>(null);
   const [renameFolder, setRenameFolder] = useState<string | null>(null);
   const [deleteFolder, setDeleteFolder] = useState<string | null>(null);
+  // Repos inside the folder the delete dialog targets.
+  const deleteFolderRepoCount = deleteFolder
+    ? repos.filter((r) => r.category === deleteFolder).length
+    : 0;
   const [newFolderOpen, setNewFolderOpen] = useState(false);
 
   const renameTo = (oldName: string, newName: string) => {
@@ -562,6 +566,17 @@ export default function Sidebar() {
               Remove from folder
             </button>
           )}
+          <div className="ctx-menu-sep" />
+          <button
+            className="ctx-menu-item"
+            onClick={() => {
+              const { id } = ctxRepo.repo;
+              setCtxRepo(null);
+              useAppStore.getState().removeRepo(id);
+            }}
+          >
+            Remove from list
+          </button>
         </div>
       )}
 
@@ -647,16 +662,50 @@ export default function Sidebar() {
       {deleteFolder && (
         <PromptDialog
           title="Delete folder"
-          message={`Delete “${deleteFolder}”? Repos inside it stay in the list, just unfiled.`}
+          message={`Delete “${deleteFolder}”?`}
+          checkbox={
+            deleteFolderRepoCount > 0
+              ? {
+                  label: `Also delete the ${deleteFolderRepoCount} repo${
+                    deleteFolderRepoCount === 1 ? "" : "s"
+                  } inside from this computer`,
+                }
+              : undefined
+          }
           input={{
             placeholder: `Type “${deleteFolder}” to confirm`,
             submitLabel: "Delete",
             validate: (v: string) =>
               v.trim() === deleteFolder ? null : `Must match “${deleteFolder}”`,
           }}
-          onResolve={() => {
-            deleteNamed(deleteFolder);
+          onResolve={(_, deleteLocal) => {
+            const name = deleteFolder;
             setDeleteFolder(null);
+            deleteNamed(name);
+            if (!deleteLocal) return;
+            const inFolder = repos.filter((r) => r.category === name);
+            if (inFolder.length === 0) return;
+            void (async () => {
+              let failed = 0;
+              for (const r of inFolder) {
+                try {
+                  await git.deleteLocal(r.path);
+                  useAppStore.getState().removeRepo(r.id);
+                } catch {
+                  failed++;
+                }
+              }
+              if (failed > 0)
+                showToast(
+                  `${failed} folder${failed === 1 ? "" : "s"} couldn't be deleted — close any open files and retry from Explorer`
+                );
+              else
+                showToast(
+                  `Removed ${inFolder.length} repo${
+                    inFolder.length === 1 ? "" : "s"
+                  } from this computer`
+                );
+            })();
           }}
           onClose={() => setDeleteFolder(null)}
         />

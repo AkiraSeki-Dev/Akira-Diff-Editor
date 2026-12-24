@@ -1799,6 +1799,21 @@ body.resizing-col * {
   margin-bottom: 4px;
   word-break: break-word;
 }
+.prompt-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--color-text-primary);
+  margin: 2px 0 8px;
+  cursor: pointer;
+  user-select: none;
+}
+.prompt-checkbox input {
+  accent-color: var(--color-accent);
+  cursor: pointer;
+}
 .prompt-input {
   width: 100%;
 }
