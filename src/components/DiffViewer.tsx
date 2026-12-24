@@ -22,25 +22,28 @@ interface Props {
   commit?: { hash: string };
 }
 
-// Must match the line-height of .diff-row / .diff-textarea in app.css.
+// Must match the line-height of .diff-row / .diff-input in app.css.
 const LINE_H = 20;
 
 type Side = "add" | "del";
 
 /**
- * Side-by-side diff: old content on the left, editable new content on the
- * right. The right pane is a transparent textarea sitting on top of a
- * ghost copy of its text, so the line highlights stay pixel-aligned.
+ * Side-by-side diff, GitHub Desktop layout: old content on the left, a
+ * center gutter (line numbers + selection boxes), and the editable new
+ * content on the right.
  *
- * Changed lines carry a "- " / "+ " prefix in the text column, and a
- * checkbox in the gutter so individual lines (or a whole side via the
- * "all" buttons) can be discarded, like GitHub Desktop.
+ * All three columns render the same aligned row model, so a changed line
+ * sits on one row (old left, new right) and a line that only exists on
+ * one side shows an empty bar on the other — the panes never drift. The
+ * right pane is one input per line (Enter inserts a line below,
+ * Backspace at an empty caret deletes the line); only the right pane has
+ * a visible scrollbar and it drives the left pane and gutter.
  *
- * Performance: rows are memoized and all click/hover interaction is
- * delegated to the pane container (data-* lookups), so a hover or
- * selection change only re-renders the rows whose props actually
- * changed. The ghost pane's scroll offset is applied as a direct DOM
- * transform — no React state — so scrolling never re-renders the tree.
+ * Performance: rows are memoized and all click/hover/key interaction is
+ * delegated to the pane container (data-* lookups), so an edit or hover
+ * only re-renders the rows whose props actually changed. The aligned
+ * model depends on the diff + line counts only, so typing inside a line
+ * never restructures the view.
  */
 export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
   const status = useAppStore((s) => s.status);
@@ -93,12 +96,13 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
 
   const leftRef = useRef<HTMLDivElement>(null);
   const rightRef = useRef<HTMLDivElement>(null);
-  const taRef = useRef<HTMLTextAreaElement>(null);
-  const ghostRef = useRef<HTMLDivElement>(null);
   // Center gutter (line numbers + checkboxes). 1:1 with the left pane's
   // rows, so it is always a plain pixel copy of the left scroll offset.
   const gutterRef = useRef<HTMLDivElement>(null);
   const syncing = useRef(false);
+  // The right pane's line inputs, keyed by new-file line number — used for
+  // Enter/Backspace/arrow focus jumps between rows.
+  const inputRefs = useRef<Map<number, HTMLInputElement>>(new Map());
 
   const isImage = isImagePath(path);
   // A conflicted file gets a guidance pane instead of a (combined) diff.
@@ -168,8 +172,8 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
       setSelAdd(new Set());
       setSelDel(new Set());
       setHover(null);
-      // Reset the ghost transform — the file changed size.
-      if (ghostRef.current) ghostRef.current.style.transform = "";
+      // The right pane's line inputs remount below — drop stale handles.
+      inputRefs.current.clear();
     } catch (e) {
       showToast(`Could not load diff: ${String(e)}`);
     } finally {
@@ -233,14 +237,14 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
         idx: number;
         start: number; // index into `aligned`
         count: number;
-        firstN: number;
         key: string;
       };
   const GAP_MIN = 8; // context runs longer than this become a collapsible bar
 
+  const oldLen = oldLines.length;
+  const newLen = newLines.length;
+
   const aligned = useMemo<AlnRow[]>(() => {
-    const oldLen = oldLines.length;
-    const newLen = newLines.length;
     const out: AlnRow[] = [];
     const hunkIdxs: number[] = [];
     for (let i = 0; i < diffLines.length; i++)
@@ -367,7 +371,11 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     flush();
     gap(oldLen - o, newLen - n);
     return out;
-  }, [diffLines, oldLines, newLines]);
+    // Depends on line COUNTS, not the line text, so typing inside a line
+    // never restructures the rows (only Enter/Backspace do). The pairing
+    // uses the current text at the moment the structure last changed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [diffLines, oldLen, newLen]);
 
   const toggleGap = useCallback((idx: number) => {
     setExpGaps((prev) => {
@@ -380,11 +388,7 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
 
   const view = useMemo(() => {
     const items: ViewItem[] = [];
-    // Rendered-row (0-based, left pane) for each 1-based new-file line —
-    // used for the row-based scroll sync and hunk jumps.
-    const leftRowOfNew = new Array<number>(newLines.length + 2).fill(-1);
     let gapIdx = 0;
-    let r = 0;
     let anyGap = false;
     let i = 0;
     while (i < aligned.length) {
@@ -404,10 +408,8 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
         const k = j - i;
         const collapsible = pureGap && k > GAP_MIN;
         if (collapsible) anyGap = true;
-        // Collapse is commit-view only: in the editable view the right pane
-        // is a plain textarea that can't skip lines, so a collapsed left
-        // pane would sit next to the uncollapsed right one and the rows
-        // would visibly disagree below the bar.
+        // Collapse is commit-view only: in the editable view the gap rows
+        // stay expanded so every line of the new file is reachable.
         if (commit && collapse && collapsible) {
           // The bar always marks the run; expanded runs also render their
           // rows below it.
@@ -416,10 +418,8 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
             idx: gapIdx,
             start: i,
             count: k,
-            firstN: a.n,
             key: `g${gapIdx}`,
           });
-          const barRow = r;
           if (expGaps.has(gapIdx)) {
             for (let x = i; x < j; x++) {
               items.push({
@@ -430,13 +430,7 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
                 noteSide: aligned[x].noteSide,
                 key: `r${x}`,
               });
-              leftRowOfNew[aligned[x].n!] = barRow + 1 + (x - i);
             }
-            r += 1 + (j - i);
-          } else {
-            // Bar stands in for the whole run.
-            for (let x = i; x < j; x++) leftRowOfNew[aligned[x].n!] = barRow;
-            r++;
           }
         } else {
           for (let x = i; x < j; x++) {
@@ -448,8 +442,6 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
               noteSide: aligned[x].noteSide,
               key: `r${x}`,
             });
-            leftRowOfNew[aligned[x].n!] = r;
-            r++;
           }
         }
         gapIdx++;
@@ -463,25 +455,13 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
           noteSide: a.noteSide,
           key: `r${i}`,
         });
-        if (a.n != null) leftRowOfNew[a.n] = r;
-        r++;
         i++;
       }
     }
-    // Inverse map: which new-file line each left-pane row corresponds to
-    // (old-only / filler rows inherit the previous row's line).
-    const newOfLeftRow = new Array<number>(items.length);
-    let last = 1;
-    for (let x = 0; x < items.length; x++) {
-      const it = items[x];
-      if (it.t === "row" && it.n != null) last = it.n;
-      else if (it.t === "gap") last = it.firstN;
-      newOfLeftRow[x] = last;
-    }
-    // Commit mode: rendered-row (right pane) for each new-file line — the
-    // right pane renders the same items sequence.
-    const rightRowOfNew = new Array<number>(newLines.length + 2).fill(-1);
-    r = 0;
+    // Rendered-row (right pane) for each new-file line — the right pane
+    // renders the items sequence 1:1, so hunk jumps map a line to its row.
+    const rightRowOfNew = new Array<number>(newLen + 2).fill(-1);
+    let r = 0;
     for (const it of items) {
       if (it.t === "row") {
         if (it.n != null) rightRowOfNew[it.n] = r;
@@ -491,8 +471,10 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
       }
       r++;
     }
-    return { items, leftRowOfNew, newOfLeftRow, rightRowOfNew, anyGap };
-  }, [aligned, newLines, commit, collapse, expGaps]);
+    return { items, rightRowOfNew, anyGap };
+    // newLen (not newLines) — typing inside a line must not rebuild the view.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aligned, newLen, commit, collapse, expGaps]);
 
   // ----- word-level highlighting ----------------------------------------
   // Pair deleted/added lines within each hunk (kth del with kth add) and
@@ -564,22 +546,17 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
           : Math.min(hunkAnchors.length - 1, Math.max(0, hunkIdx + dir));
       setHunkIdx(next);
       const line = hunkAnchors[next];
-      if (commit) {
-        // The right pane renders the aligned model, so a line number is not
-        // a rendered-row index — look it up (collapsed gaps land on the bar).
-        const row = view.rightRowOfNew[line];
-        const target = rightRef.current;
-        if (target)
-          target.scrollTop =
-            Math.max(0, (row >= 0 ? row : line - 1) - 4) * LINE_H;
-      } else {
-        const target = taRef.current;
-        if (target) target.scrollTop = Math.max(0, (line - 4) * LINE_H);
-      }
+      // The right pane renders the aligned model in both modes, so a line
+      // number is not a rendered-row index — look it up (collapsed gaps
+      // land on the bar).
+      const row = view.rightRowOfNew[line];
+      const target = rightRef.current;
+      if (target)
+        target.scrollTop = Math.max(0, (row >= 0 ? row : line - 1) - 4) * LINE_H;
       setFlashLine(line);
       window.setTimeout(() => setFlashLine((v) => (v === line ? null : v)), 700);
     },
-    [hunkAnchors, hunkIdx, commit, view]
+    [hunkAnchors, hunkIdx, view]
   );
 
   const onRootKeyDown = (e: React.KeyboardEvent) => {
@@ -594,89 +571,50 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
   };
 
   // ----- synced scrolling ---------------------------------------------------
-  // The ghost offset is written straight to the DOM — keeping it in state
-  // would re-render the whole row tree on every scroll frame.
-
-  const onTaScroll = (e: React.UIEvent<HTMLTextAreaElement>) => {
-    const t = e.currentTarget;
-    const g = ghostRef.current;
-    if (g)
-      g.style.transform = `translate(${-t.scrollLeft}px, ${-t.scrollTop}px)`;
-    const l = leftRef.current;
-    if (l && !syncing.current) {
-      syncing.current = true;
-      // The left pane renders the aligned (possibly collapsed) model, so a
-      // pixel copy would drift once lines are added/removed. Map the new
-      // line at the top of the viewport to its rendered row instead.
-      const topNew = Math.floor(t.scrollTop / LINE_H) + 1;
-      const row = view.leftRowOfNew[topNew] ?? 0;
-      l.scrollTop = Math.max(0, row) * LINE_H;
-      l.scrollLeft = t.scrollLeft;
-      const gt = gutterRef.current;
-      if (gt) {
-        gt.scrollTop = l.scrollTop;
-        gt.scrollLeft = 0;
-      }
-      requestAnimationFrame(() => (syncing.current = false));
-    }
-  };
+  // All three columns render the same items, so a plain pixel copy of the
+  // right pane's scroll offset lands every column on the same row. The
+  // offsets are written straight to the DOM — keeping them in state would
+  // re-render the whole row tree on every scroll frame.
 
   // The left pane and gutter have no visible scrollbars; a wheel over them
   // is forwarded to the right-side scroller, which stays the single driver.
   const forwardWheel = (e: React.WheelEvent) => {
-    const r = rightScroller();
+    const r = rightRef.current;
     if (!r) return;
     e.stopPropagation();
     r.scrollTop += e.deltaY;
     if (e.deltaX) r.scrollLeft += e.deltaX;
   };
 
-  // In commit mode the right pane is a plain scroller (rightRef), in
-  // working-copy mode it's the textarea (taRef).
-  const rightScroller = () =>
-    (commit ? rightRef : taRef).current as
-      | HTMLDivElement
-      | HTMLTextAreaElement
-      | null;
-
   const onLeftScroll = () => {
     const l = leftRef.current;
-    const r = rightScroller();
+    const r = rightRef.current;
     if (!l || !r || syncing.current) return;
     syncing.current = true;
     requestAnimationFrame(() => (syncing.current = false));
+    r.scrollTop = l.scrollTop;
+    r.scrollLeft = l.scrollLeft;
     const gt = gutterRef.current;
     if (gt) {
       gt.scrollTop = l.scrollTop;
       gt.scrollLeft = 0;
     }
-    if (commit) {
-      // Commit mode: both panes render the same items — pixel copy is exact.
-      r.scrollTop = l.scrollTop;
-      r.scrollLeft = l.scrollLeft;
-    } else {
-      // Working mode: map the rendered row at the top of the left viewport
-      // back to its new-file line in the (uncollapsed) textarea.
-      const row = Math.floor(l.scrollTop / LINE_H);
-      const n = view.newOfLeftRow[row] ?? 1;
-      r.scrollTop = (n - 1) * LINE_H;
-      r.scrollLeft = l.scrollLeft;
-    }
   };
 
   const onRightScroll = () => {
-    const r = rightScroller();
+    const r = rightRef.current;
+    if (!r || syncing.current) return;
+    syncing.current = true;
+    requestAnimationFrame(() => (syncing.current = false));
     const l = leftRef.current;
-    if (r && l && !syncing.current) {
-      syncing.current = true;
+    if (l) {
       l.scrollTop = r.scrollTop;
       l.scrollLeft = r.scrollLeft;
-      const gt = gutterRef.current;
-      if (gt) {
-        gt.scrollTop = r.scrollTop;
-        gt.scrollLeft = 0;
-      }
-      requestAnimationFrame(() => (syncing.current = false));
+    }
+    const gt = gutterRef.current;
+    if (gt) {
+      gt.scrollTop = r.scrollTop;
+      gt.scrollLeft = 0;
     }
   };
 
@@ -760,6 +698,134 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     } else {
       const all = delLines.size > 0 && selDel.size === delLines.size;
       setSelDel(all ? new Set() : new Set(delLines));
+    }
+  };
+
+  // ----- right-pane line editing ------------------------------------------
+  // The right pane is one input per new-file line, rendered from the same
+  // aligned model as the left, so the columns never drift. Typing patches
+  // the line in place; Enter inserts a line below, Backspace at an empty
+  // caret deletes the line (the aligned model regrows on the next render,
+  // keeping all three columns in step).
+
+  const focusLine = (n: number, caret: "start" | "end") => {
+    requestAnimationFrame(() => {
+      const el = inputRefs.current.get(n);
+      if (!el) return;
+      el.focus();
+      if (caret === "start") el.setSelectionRange(0, 0);
+      else el.setSelectionRange(el.value.length, el.value.length);
+    });
+  };
+
+  const markDirtyOnce = () => {
+    if (!dirty) {
+      setDirty(true);
+      setDirtyFile(path);
+    }
+  };
+
+  const editLine = (n: number, value: string) => {
+    if (n < 1 || n > newLen) return;
+    if (newLines[n - 1] === value) return;
+    const lines = newLines.slice();
+    lines[n - 1] = value;
+    setNewText(lines.join("\n"));
+    markDirtyOnce();
+  };
+
+  const insertLineAfter = (n: number) => {
+    if (n < 1 || n > newLen) return;
+    const lines = newLines.slice();
+    lines.splice(n, 0, "");
+    setNewText(lines.join("\n"));
+    markDirtyOnce();
+    focusLine(n + 1, "start");
+  };
+
+  const deleteLineAt = (n: number) => {
+    if (n < 1 || n > newLen || newLen <= 1) return;
+    const lines = newLines.slice();
+    lines.splice(n - 1, 1);
+    setNewText(lines.join("\n"));
+    markDirtyOnce();
+    focusLine(Math.max(1, n - 1), "end");
+  };
+
+  // New-file line numbers in rendered-row order — arrow-key row jumps.
+  const editNav = useMemo(() => {
+    const order: number[] = [];
+    const idx = new Map<number, number>();
+    view.items.forEach((it) => {
+      if (it.t === "row" && it.n != null) {
+        idx.set(it.n, order.length);
+        order.push(it.n);
+      }
+    });
+    return { order, idx };
+  }, [view]);
+
+  // Stable so memoized rows don't churn (reads the line from data-*).
+  const setInputRef = useCallback((el: HTMLInputElement | null) => {
+    if (!el) return;
+    const row = el.closest<HTMLElement>("[data-line]");
+    const n = Number(row?.getAttribute("data-line"));
+    if (n) inputRefs.current.set(n, el);
+  }, []);
+
+  const editorLineOf = (t: EventTarget | null) => {
+    const row = (t as HTMLElement | null)?.closest<HTMLElement>("[data-line]");
+    return row ? Number(row.getAttribute("data-line")) : null;
+  };
+
+  const onEditorChange = (e: React.SyntheticEvent) => {
+    const t = e.target;
+    if (!(t instanceof HTMLInputElement)) return;
+    const n = editorLineOf(t);
+    if (n != null) editLine(n, t.value);
+  };
+
+  // A click on the row's empty stretch (past the end of the text) focuses
+  // the line's input at its end, like a normal editor.
+  const onEditorClick = (e: React.MouseEvent) => {
+    const t = e.target;
+    if (t instanceof HTMLInputElement) return;
+    const n = editorLineOf(t);
+    if (n == null) return;
+    const el = inputRefs.current.get(n);
+    if (el) {
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    }
+  };
+
+  const onEditorKeyDown = (e: React.KeyboardEvent) => {
+    const t = e.target;
+    if (!(t instanceof HTMLInputElement)) return;
+    const n = editorLineOf(t);
+    if (n == null) return;
+    const start = t.selectionStart ?? 0;
+    const end = t.selectionEnd ?? 0;
+    if (e.key === "Enter") {
+      e.preventDefault();
+      insertLineAfter(n);
+    } else if (e.key === "Backspace" && start === 0 && end === 0) {
+      e.preventDefault();
+      deleteLineAt(n);
+    } else if (e.key === "ArrowUp" && start === 0 && end === 0) {
+      const i = editNav.idx.get(n);
+      const prev = i != null ? editNav.order[i - 1] : undefined;
+      if (prev !== undefined) {
+        e.preventDefault();
+        focusLine(prev, "end");
+      }
+    } else if (e.key === "ArrowDown" && start === t.value.length) {
+      const i = editNav.idx.get(n);
+      const next = i != null ? editNav.order[i + 1] : undefined;
+      if (next !== undefined) {
+        e.preventDefault();
+        focusLine(next, "start");
+      }
     }
   };
 
@@ -848,12 +914,8 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     if (h.edge) toggleBlock("del", h.n);
     else toggleSel("del", h.n);
   };
-  const onRightClick = (e: React.MouseEvent) => {
-    const h = hitAt(e.target);
-    if (!h || !addLines.has(h.n)) return;
-    if (h.edge) toggleBlock("add", h.n);
-    else toggleSel("add", h.n);
-  };
+  // Added-line selection happens in the center gutter (checkboxes) and via
+  // the "+ all" button — the right pane's rows are pure editor inputs.
   const onLeftOver = (e: React.MouseEvent) => {
     const h = hitAt(e.target);
     if (!h || !delLines.has(h.n)) {
@@ -865,19 +927,6 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
       setHoverAt("del", lo, hi);
     } else {
       setHoverAt("del", h.n, h.n);
-    }
-  };
-  const onRightOver = (e: React.MouseEvent) => {
-    const h = hitAt(e.target);
-    if (!h || !addLines.has(h.n)) {
-      setHover(null);
-      return;
-    }
-    if (h.edge) {
-      const [lo, hi] = blockRange(addLines, h.n);
-      setHoverAt("add", lo, hi);
-    } else {
-      setHoverAt("add", h.n, h.n);
     }
   };
   const onRowsOut = (e: React.MouseEvent) => {
@@ -1016,6 +1065,25 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
         line={it.n}
         text={newLines[it.n - 1] ?? ""}
         note={it.noteSide === "r" || it.noteSide === "b" ? it.note : undefined}
+      />
+    );
+  };
+  // Working-copy right pane: an input per new-file line, an empty bar
+  // where the new side has no line (GitHub Desktop's empty blocks).
+  const renderEditableItem = (it: ViewItem) => {
+    if (it.t !== "row") return null;
+    if (it.n == null)
+      return <div key={it.key} className="diff-row diff-empty" />;
+    return (
+      <EditableRow
+        key={it.key}
+        n={it.n}
+        value={newLines[it.n - 1] ?? ""}
+        added={addLines.has(it.n)}
+        sel={selAdd.has(it.n)}
+        flash={flashLine === it.n}
+        note={it.noteSide === "r" || it.noteSide === "b" ? it.note : undefined}
+        setRef={setInputRef}
       />
     );
   };
@@ -1220,50 +1288,22 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
               </div>
             </div>
           ) : (
-            /* Working-copy mode: editable */
-            <div className="diff-pane diff-pane-edit">
+            /* Working-copy mode: editable — one input per line, the same
+                items as the left pane, so the columns are row-locked and
+                the right side shows empty bars where it has no line. */
+            <div
+              className="diff-pane diff-pane-edit"
+              ref={rightRef}
+              onScroll={onRightScroll}
+            >
               <div
-                className="diff-rows diff-rows-ghost"
-                ref={ghostRef}
-                onClick={onRightClick}
-                onMouseOver={onRightOver}
-                onMouseOut={onRowsOut}
+                className="diff-rows"
+                onChange={onEditorChange}
+                onClick={onEditorClick}
+                onKeyDown={onEditorKeyDown}
               >
-                {newLines.map((t, i) =>
-                  addLines.has(i + 1) ? (
-                    <DiffRow
-                      key={i}
-                      line={i + 1}
-                      text={t}
-                      pre="+ "
-                      change="add"
-                      interactive
-                      sel={selAdd.has(i + 1)}
-                      hov={isHov("add", i + 1)}
-                      flash={flashLine === i + 1}
-                      ranges={wordMap.n.get(i + 1)}
-                    />
-                  ) : (
-                    <PlainRow key={i} line={i + 1} text={t} />
-                  )
-                )}
+                {view.items.map(renderEditableItem)}
               </div>
-              <textarea
-                ref={taRef}
-                className="diff-textarea"
-                value={newText}
-                onChange={(e) => {
-                  setNewText(e.target.value);
-                  if (!dirty) {
-                    setDirty(true);
-                    setDirtyFile(path);
-                  }
-                }}
-                onScroll={onTaScroll}
-                wrap="off"
-                spellCheck={false}
-                placeholder="(empty file)"
-              />
             </div>
           )}
         </div>
@@ -1401,6 +1441,55 @@ const DiffRow = memo(function DiffRow({
     </div>
   );
 });
+
+/**
+ * One editable row of the right pane: a single-line input bound to its
+ * new-file line. The input is sized to its text (size attribute, mono
+ * font) so a long line stretches the row exactly like the left pane's
+ * pre-wrapped text, and horizontal scrolling stays in step.
+ */
+const EditableRow = memo(function EditableRow({
+  n,
+  value,
+  added,
+  sel,
+  flash,
+  note,
+  setRef,
+}: {
+  n: number;
+  value: string;
+  added: boolean;
+  sel: boolean;
+  flash: boolean;
+  note?: string;
+  setRef: (el: HTMLInputElement | null) => void;
+}) {
+  const cls = `diff-row${added ? " add" : ""}${sel ? " sel" : ""}${
+    flash ? " flash" : ""
+  }`;
+  return (
+    <div data-line={n} className={cls}>
+      <span className="diff-text">{added ? "+ " : "  "}</span>
+      <input
+        ref={setRef}
+        className="diff-input"
+        size={Math.max(value.length, 1)}
+        value={value}
+        onChange={noopChange}
+        spellCheck={false}
+        autoComplete="off"
+        autoCorrect="off"
+        autoCapitalize="off"
+      />
+      {note && <span className="diff-note">⊘ {note}</span>}
+    </div>
+  );
+});
+
+// Change handling is delegated to the rows container (data-* lookup); this
+// only silences React's controlled-input warning with a stable identity.
+const noopChange = () => {};
 
 /**
  * One row of the center gutter: old line number on the left half, new line

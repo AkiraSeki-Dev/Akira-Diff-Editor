@@ -1401,10 +1401,10 @@ body.resizing-col * {
 .diff-rows {
   min-width: 100%;
 }
-/* Filler row: one side has no line at this position — keeps the panes
-   row-aligned, like GitHub Desktop's empty blocks. */
+/* Filler row: one side has no line at this position — a subtle strip,
+   like GitHub Desktop's empty blocks, keeping the panes row-aligned. */
 .diff-row.diff-empty {
-  background: transparent;
+  background: color-mix(in srgb, var(--color-text-tertiary) 10%, transparent);
 }
 /* Collapsed run of unchanged lines — one row tall, click to expand. */
 .diff-gap {
@@ -1428,16 +1428,6 @@ body.resizing-col * {
 }
 .diff-gap.open {
   color: var(--color-text-secondary);
-}
-.diff-rows-ghost {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: max-content;
-  min-width: 100%;
-  pointer-events: none;
-  /* Scrolled via a direct DOM transform — keep it on its own layer. */
-  will-change: transform;
 }
 .diff-row {
   display: flex;
@@ -1519,29 +1509,26 @@ body.resizing-col * {
 .diff-row.del .diff-word {
   background: rgba(248, 81, 73, 0.45);
 }
-/* Offsets its text by 12px + 2ch to line up with the ghost's
-   "- "/"+ " prefixes (the ghost rows carry a 12px text padding). */
-.diff-textarea {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
+/* One line of the right pane's editor. Sized to its text via the size
+   attribute (mono font), so a long line stretches the row exactly like
+   the left pane's pre-wrapped text and horizontal scrolling stays in
+   step with the other columns. */
+.diff-input {
+  flex: 0 0 auto;
   border: none;
   outline: none;
-  resize: none;
+  border-radius: 0;
   background: transparent;
   color: var(--color-text-primary);
   font-family: var(--font-mono, monospace);
   font-size: 12px;
   line-height: 20px;
-  padding: 0 12px 0 calc(12px + 2ch);
-  tab-size: 4;
-  white-space: pre;
-  overflow: auto;
+  height: 20px;
+  padding: 0;
+  caret-color: var(--color-text-primary);
 }
-.diff-textarea::placeholder {
-  color: var(--color-text-tertiary);
+.diff-input::selection {
+  background: color-mix(in srgb, var(--color-accent) 40%, transparent);
 }
 
 /* ---------- Image diff (2-up comparison) ---------- */
