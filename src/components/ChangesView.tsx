@@ -131,11 +131,14 @@ export default function ChangesView({ repo, onRefresh }: Props) {
     : null;
   const lastAuto = useRef<string | null>(null);
   useEffect(() => {
+    // Capture before mutating — the state updater may run after this body,
+    // by which time the ref already holds the NEW autoText.
+    const prev = lastAuto.current;
     if (autoText) {
       setSummary(autoText);
-    } else {
+    } else if (prev !== null) {
       // Left single-file mode: clear the prefill, keep anything typed.
-      setSummary((s) => (s === lastAuto.current ? "" : s));
+      setSummary((s) => (s === prev ? "" : s));
     }
     lastAuto.current = autoText;
   }, [autoText]);
@@ -435,7 +438,13 @@ export default function ChangesView({ repo, onRefresh }: Props) {
             <button
               className="btn btn-primary"
               onClick={commit}
-              disabled={committing || checkedCount === 0}
+              disabled={
+                committing ||
+                checkedCount === 0 ||
+                // Multi-file: the placeholder is not a message — block until
+                // the user writes a real summary.
+                (autoText === null && summary.trim() === "")
+              }
             >
               {committing ? "Committing…" : "Commit"}
             </button>
