@@ -1436,7 +1436,7 @@ const GutterRow = memo(function GutterRow({
             {selectable && oDel && (
               <span data-cb className={`diff-cb${selO ? " on" : ""}`} />
             )}
-            {o}
+            <span className="diff-gnum">{o}</span>
           </>
         )}
       </span>
@@ -1452,7 +1452,7 @@ const GutterRow = memo(function GutterRow({
             {selectable && nAdd && (
               <span data-cb className={`diff-cb${selN ? " on" : ""}`} />
             )}
-            {n}
+            <span className="diff-gnum">{n}</span>
           </>
         )}
       </span>

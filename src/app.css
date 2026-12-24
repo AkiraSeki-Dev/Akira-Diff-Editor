@@ -1406,13 +1406,18 @@ body.resizing-col * {
 .diff-gutter-bar .diff-gcell {
   justify-content: center;
 }
-/* Changed rows: tint the number cell to match the pane's row. */
-.diff-gutter-row.row-del .diff-gcell-o {
-  background: rgba(248, 81, 73, 0.16);
+/* Changed rows: a snug filled highlight box around the line number
+   (left box = old line, right box = new line, both = changed pair). */
+.diff-gnum {
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+.diff-gutter-row.row-del .diff-gcell-o .diff-gnum {
+  background: rgba(248, 81, 73, 0.5);
   color: #ffa198;
 }
-.diff-gutter-row.row-add .diff-gcell-n {
-  background: rgba(46, 160, 67, 0.16);
+.diff-gutter-row.row-add .diff-gcell-n .diff-gnum {
+  background: rgba(46, 160, 67, 0.5);
   color: #7ee787;
 }
 /* Selected — overrides the change tint (like the pane rows). */
