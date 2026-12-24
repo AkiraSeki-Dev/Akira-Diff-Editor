@@ -86,8 +86,8 @@ function buildDeco(state: EditorState, spec: DecoSpec): DecorationSet {
     if (ranges) {
       const max = line.length - 1; // exclude the trailing newline
       for (const [s, e] of ranges) {
-        const a = line.from + Math.max(0, Math.min(s, max));
-        const b = line.from + Math.max(a, Math.min(e, max));
+        const a = line.from + Math.min(Math.max(s, 0), max);
+        const b = line.from + Math.min(Math.max(e, 0), max);
         if (b > a)
           decos.push(Decoration.mark({ class: "cm-word" }).range(a, b));
       }
@@ -157,6 +157,9 @@ const baseExtensions: Extension[] = [
     indentWithTab,
   ]),
   decoField,
+  // A bare StateField doesn't render — wire its value into the view's
+  // decoration source so the set actually paints.
+  EditorView.decorations.from(decoField),
 ];
 
 interface Props {
