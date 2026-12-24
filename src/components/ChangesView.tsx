@@ -354,13 +354,16 @@ export default function ChangesView({ repo, onRefresh }: Props) {
       ) : merge ? (
         <div className="merge-panel">
           <div className="merge-title">
-            Merging origin · {merge.conflicts.length} unresolved conflict
-            {merge.conflicts.length === 1 ? "" : "s"}
+            {merge.conflicts.length > 0
+              ? `Merging origin · ${merge.conflicts.length} unresolved conflict${
+                  merge.conflicts.length === 1 ? "" : "s"
+                }`
+              : "Merging origin · ready to complete"}
           </div>
           <div className="merge-hint">
-            Open a red-marked file (double-click), remove the &lt;&lt;&lt;&lt;&lt; /
-            ====== / &gt;&gt;&gt;&gt;&gt; markers, save, then right-click the row →
-            “Mark conflict resolved”.
+            {merge.conflicts.length > 0
+              ? "Open a red-marked file (double-click), remove the &lt;&lt;&lt;&lt;&lt; / ====== / &gt;&gt;&gt;&gt;&gt; markers, save, then right-click the row → “Mark conflict resolved”."
+              : "All conflicts are resolved. Completing the merge creates the merge commit, or abort to go back to how things were."}
           </div>
           <div className="merge-actions">
             <button className="btn btn-ghost" onClick={abortMerge}>
