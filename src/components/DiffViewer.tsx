@@ -1061,7 +1061,6 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
           pre="- "
           change="del"
           interactive
-          sel={selDel.has(it.o)}
           hov={isHov("del", it.o)}
           ranges={wordMap.o.get(it.o)}
           note={it.noteSide === "l" || it.noteSide === "b" ? it.note : undefined}
@@ -1098,7 +1097,6 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
           pre="+ "
           change="add"
           interactive={false}
-          sel={false}
           hov={false}
           flash={flashLine === it.n}
           ranges={wordMap.n.get(it.n)}
@@ -1500,7 +1498,6 @@ const DiffRow = memo(function DiffRow({
   pre,
   change,
   interactive,
-  sel,
   hov,
   flash = false,
   ranges,
@@ -1511,7 +1508,6 @@ const DiffRow = memo(function DiffRow({
   pre: string; // "- " / "+ "
   change: Side;
   interactive: boolean;
-  sel: boolean;
   hov: boolean;
   flash?: boolean;
   ranges?: CharRange[];
@@ -1520,8 +1516,8 @@ const DiffRow = memo(function DiffRow({
   const body: ReactNode =
     ranges && ranges.length > 0 ? renderWithRanges(text, ranges) : text;
   const cls = `diff-row ${change}${interactive ? " clickable" : ""}${
-    sel ? " sel" : ""
-  }${hov ? " hov" : ""}${flash ? " flash" : ""}`;
+    hov ? " hov" : ""
+  }${flash ? " flash" : ""}`;
   return (
     <div data-line={line} className={cls}>
       {interactive && (

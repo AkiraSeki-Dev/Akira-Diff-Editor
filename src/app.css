@@ -1523,13 +1523,7 @@ body.resizing-col * {
 .diff-row.clickable {
   cursor: pointer;
 }
-/* Full-width bar for selected lines (GitHub-style), overrides the add/del tint. */
-.diff-row.sel {
-  background: color-mix(in srgb, var(--color-accent) 30%, transparent);
-}
-.diff-row.sel .diff-text {
-  color: var(--color-text-primary);
-}
+
 /* Far-left edge strip: hover previews / click toggles a whole block of
    contiguous changed lines. */
 .diff-edge {
@@ -1550,10 +1544,6 @@ body.resizing-col * {
 }
 .diff-row.hov .diff-text {
   color: var(--color-text-primary);
-}
-/* Hover over an already-selected line — stronger so the state change reads. */
-.diff-row.sel.hov {
-  background: color-mix(in srgb, var(--color-accent) 45%, transparent);
 }
 .diff-text {
   white-space: pre;
