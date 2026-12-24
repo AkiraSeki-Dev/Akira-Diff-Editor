@@ -213,7 +213,12 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     for (const l of diffLines) {
       if (l.kind === "del" && l.oldLine != null) delRun.push(l.oldLine);
       else if (l.kind === "add" && l.newLine != null) addRun.push(l.newLine);
-      else flush();
+      else if (l.kind === "note") {
+        // "\ No newline at end of file" — a marker between a del/add and the
+        // next line, not a content boundary. Flushing here would split a
+        // del/add pair and drop its word highlight.
+        continue;
+      } else flush();
     }
     flush();
     return { o, n };
