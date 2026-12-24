@@ -295,24 +295,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
     });
 
   return (
-    <div className="changes-pane">
-      <div className="changes-filter-bar">
-        <div className="filter-box">
-          <span className="filter-icon">
-            ≡ <span className="filter-caret">▾</span>
-          </span>
-          <input
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-            placeholder="Filter"
-            spellCheck={false}
-          />
-        </div>
-        <div className="filter-count">
-          <span className="filter-count-check">✓</span>
-          {files.length} changed file{files.length === 1 ? "" : "s"}
-        </div>
-      </div>
+    <div className="changes">
       <div className="changes-list">
         {isSvn && (
           <div className="changes-section-label">
@@ -407,6 +390,25 @@ export default function ChangesView({ repo, onRefresh }: Props) {
           </div>
         </div>
       )}
+
+      {/* Filter bar pinned to the bottom of the pane. */}
+      <div className="changes-filter-bar bottom">
+        <div className="filter-input-row">
+          <span className="filter-icon">
+            ≡ <span className="filter-caret">▾</span>
+          </span>
+          <input
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            placeholder="Filter"
+            spellCheck={false}
+          />
+          <span className="filter-count">
+            <span className="filter-count-check">✓</span>
+            {files.length} changed file{files.length === 1 ? "" : "s"}
+          </span>
+        </div>
+      </div>
 
       {ctxMenu && (
         <div
