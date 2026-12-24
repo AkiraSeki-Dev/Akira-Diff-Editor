@@ -304,10 +304,11 @@ fn svn_revision_files_sync(repo: String, rev: String) -> Result<Vec<CommitFile>,
     // working copy root, so strip the WC's position within the repo.
     let wc_rel = run_svn(
         &repo,
-        &[arg("info"), arg("--show-item"), arg("rel-root-url")],
+        &[arg("info"), arg("--show-item"), arg("relative-url")],
     )
     .unwrap_or_default()
     .trim()
+    .trim_start_matches('^')
     .trim_matches('/')
     .to_string();
     let prefix = if wc_rel.is_empty() {
@@ -354,11 +355,53 @@ fn svn_revision_file_diff_sync(
     rev: String,
     path: String,
 ) -> Result<Vec<DiffLine>, String> {
-    let out = run_svn(
+    // WC-relative first (the file is still in the checkout). If it was
+    // moved or deleted in a later revision, svn can't find the node —
+    // fall back to diffing it by repository URL.
+    if let Ok(out) = run_svn(
         &repo,
         &[arg("diff"), arg("-c"), arg(&rev), arg("--"), arg(&path)],
+    ) {
+        return Ok(parse_unified_diff(&out));
+    }
+    let out = run_svn(
+        &repo,
+        &[
+            arg("diff"),
+            arg("-c"),
+            arg(&rev),
+            arg("--"),
+            arg(&repo_url_for_path(&repo, &path)?),
+        ],
     )?;
     Ok(parse_unified_diff(&out))
+}
+
+/// Full repository URL for a working-copy-relative path, so historical
+/// revisions can be diffed/cat'ed for files that are no longer in the
+/// checkout.
+fn repo_url_for_path(repo: &str, path: &str) -> Result<String, String> {
+    let rel = run_svn(
+        repo,
+        &[arg("info"), arg("--show-item"), arg("relative-url")],
+    )?
+    .trim()
+    .trim_start_matches('^')
+    .trim_matches('/')
+    .to_string();
+    let root = run_svn(
+        repo,
+        &[arg("info"), arg("--show-item"), arg("repos-root-url")],
+    )?
+    .trim()
+    .trim_end_matches('/')
+    .to_string();
+    Ok(format!(
+        "{}/{}/{}",
+        root,
+        rel,
+        path.replace('\\', "/")
+    ))
 }
 
 /// File content at a specific revision.
@@ -376,9 +419,23 @@ fn svn_revision_file_content_sync(
     rev: String,
     path: String,
 ) -> Result<String, String> {
-    run_svn(
+    // Same fallback as the diff: files missing from the checkout are
+    // cat'ed by repository URL.
+    if let Ok(out) = run_svn(
         &repo,
         &[arg("cat"), arg("-r"), arg(&rev), arg("--"), arg(&path)],
+    ) {
+        return Ok(out);
+    }
+    run_svn(
+        &repo,
+        &[
+            arg("cat"),
+            arg("-r"),
+            arg(&rev),
+            arg("--"),
+            arg(&repo_url_for_path(&repo, &path)?),
+        ],
     )
 }
 
