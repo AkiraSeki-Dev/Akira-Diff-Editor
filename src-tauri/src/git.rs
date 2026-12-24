@@ -6,7 +6,7 @@
 //! of its hidden helper macros, which rustc 1.100 rejects (E0255).
 
 use serde::Serialize;
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufReader, Read};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use tauri::{AppHandle, Emitter};
