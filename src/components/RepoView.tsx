@@ -3,7 +3,6 @@ import type { Repo } from "../store/useAppStore";
 import { useAppStore } from "../store/useAppStore";
 import { git, type UpstreamDiff, type RepoStatus } from "../lib/git";
 import { svn } from "../lib/svn";
-import { startColResize } from "../lib/resize";
 import ChangesView from "./ChangesView";
 import HistoryView from "./HistoryView";
 import DiffViewer from "./DiffViewer";
@@ -52,7 +51,6 @@ export default function RepoView({ repo }: { repo: Repo }) {
   const activeTab = useAppStore((s) => s.activeTab);
   const setTab = useAppStore((s) => s.setTab);
   const leftWidth = useAppStore((s) => s.leftWidth);
-  const setLeftWidth = useAppStore((s) => s.setLeftWidth);
   const histListWidth = useAppStore((s) => s.histListWidth);
   const showToast = useAppStore((s) => s.showToast);
   const updateRepo = useAppStore((s) => s.updateRepo);
@@ -535,17 +533,6 @@ export default function RepoView({ repo }: { repo: Repo }) {
     [historyCommit?.hash]
   );
 
-  const startLeftResize = (e: React.MouseEvent) => {
-    // Parent is the .repo-body row; keep at least 420px for the diff pane.
-    const body = e.currentTarget.parentElement;
-    startColResize(e, {
-      min: 260,
-      max: (body?.clientWidth ?? 800) - 420,
-      get: () => leftWidth,
-      set: setLeftWidth,
-    });
-  };
-
   return (
     <div
       className={`repo-view ${activeTab === "history" ? "is-history" : ""}`}
@@ -686,14 +673,6 @@ export default function RepoView({ repo }: { repo: Repo }) {
         <button
           className={`tab ${activeTab === "changes" ? "active" : ""}`}
           onClick={() => setTab("changes")}
-          // On the History tab the divider sits exactly above the
-          // commits|files column divider, so the vertical line runs
-          // unbroken from the top of the tab row to the bottom.
-          style={
-            activeTab === "history"
-              ? { flex: "0 0 auto", width: `${histListWidth}px` }
-              : undefined
-          }
         >
           Changes
         </button>
@@ -714,11 +693,6 @@ export default function RepoView({ repo }: { repo: Repo }) {
             <HistoryView repo={repo} onRefresh={refresh} />
           )}
         </div>
-        <div
-          className="pane-resizer"
-          title="Drag to resize"
-          onMouseDown={startLeftResize}
-        />
         <div className="repo-right">
           {activeTab === "history" ? (
             historyCommit && historyFile ? (
