@@ -96,8 +96,8 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
   const [selDel, setSelDel] = useState<Set<number>>(new Set());
   // Commit line selection (GitHub Desktop style): until the user touches a
   // checkbox there is no selection (the whole file commits); the first
-  // toggle makes every changed line explicitly checked, so what is ticked
-  // is exactly what goes into the commit.
+  // click starts an empty explicit selection — a click ticks the line it
+  // lands on, and what is ticked is exactly what goes into the commit.
   const [selMode, setSelMode] = useState(false);
   // Gutter hover preview: the changed block under the cursor (per side).
   const [gHov, setGHov] = useState<{
@@ -713,13 +713,11 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
 
   const selCount = selAdd.size + selDel.size;
 
-  /** First user interaction: start from "everything checked" so a click
-      un-ticks lines instead of ticking them. */
+  /** First user interaction makes the selection explicit (starts empty —
+      a click ticks the line it lands on). */
   const beginExplicit = () => {
     if (selMode) return;
     setSelMode(true);
-    setSelAdd(new Set(addLines));
-    setSelDel(new Set(delLines));
   };
 
   const toggleSel = (side: Side, n: number) => {
