@@ -32,6 +32,42 @@ fn run_git(repo: Option<&str>, args: &[String]) -> Result<String, String> {
     }
 }
 
+/// Like `run_git` but writes `stdin` to the child's standard input (for
+/// `git hash-object --stdin`).
+fn run_git_stdin(
+    repo: Option<&str>,
+    args: &[String],
+    stdin: &str,
+) -> Result<String, String> {
+    use std::io::Write;
+    let mut cmd = Command::new("git");
+    cmd.args(args);
+    if let Some(dir) = repo {
+        cmd.current_dir(dir);
+    }
+    cmd.stdin(Stdio::piped());
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("failed to run git: {e}"))?;
+    if let Some(mut s) = child.stdin.take() {
+        s.write_all(stdin.as_bytes())
+            .map_err(|e| format!("failed to write to git stdin: {e}"))?;
+    }
+    let out = child
+        .wait_with_output()
+        .map_err(|e| format!("failed to wait for git: {e}"))?;
+    let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+    let stderr = String::from_utf8_lossy(&out.stderr).to_string();
+    if out.status.success() {
+        Ok(stdout)
+    } else {
+        Err(format!(
+            "{}",
+            stderr.trim().lines().next().unwrap_or("git command failed")
+        ))
+    }
+}
+
 /// Run a blocking closure on the thread pool and hand back its result.
 /// Tauri runs *sync* commands on the main thread, which freezes the UI
 /// while git/svn works — so every heavy command is an async wrapper
@@ -946,6 +982,47 @@ pub(crate) async fn repo_stage(repo: String, path: String) -> Result<(), String>
 fn repo_stage_sync(repo: String, path: String) -> Result<(), String> {
     let _ = resolve_in_repo(&repo, &path)?;
     run_git(Some(&repo), &[arg("add"), arg("-A"), arg("--"), arg(&path)])?;
+    Ok(())
+}
+
+/// Stage an exact file content into the index (partial line-level commit):
+/// hash the content, then point the index entry at the new object.
+#[tauri::command]
+pub(crate) async fn repo_stage_content(
+    repo: String,
+    path: String,
+    content: String,
+) -> Result<(), String> {
+    block(move || repo_stage_content_sync(repo, path, content)).await
+}
+
+fn repo_stage_content_sync(
+    repo: String,
+    path: String,
+    content: String,
+) -> Result<(), String> {
+    let _ = resolve_in_repo(&repo, &path)?;
+    let sha = run_git_stdin(
+        Some(&repo),
+        &[arg("hash-object"), arg("-w"), arg("--stdin")],
+        &content,
+    )?
+    .trim()
+    .to_string();
+    if !sha.chars().all(|c| c.is_ascii_hexdigit()) || sha.len() != 40 {
+        return Err("git hash-object returned no object id".into());
+    }
+    run_git(
+        Some(&repo),
+        &[
+            arg("update-index"),
+            arg("--add"),
+            arg("--cacheinfo"),
+            arg(&format!("100644,{sha}")),
+            arg("--"),
+            arg(&path),
+        ],
+    )?;
     Ok(())
 }
 

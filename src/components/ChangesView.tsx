@@ -35,6 +35,9 @@ export default function ChangesView({ repo, onRefresh }: Props) {
   const statusError = useAppStore((s) => s.statusError);
   const setSelectedFile = useAppStore((s) => s.setSelectedFile);
   const dirtyFile = useAppStore((s) => s.dirtyFile);
+  const lineSel = useAppStore((s) => s.lineSel);
+  const setLineSel = useAppStore((s) => s.setLineSel);
+  const bumpDiffReload = useAppStore((s) => s.bumpDiffReload);
   const showToast = useAppStore((s) => s.showToast);
   const setBusy = useAppStore((s) => s.setBusy);
   const busy = useAppStore((s) => s.busy);
@@ -263,6 +266,15 @@ export default function ChangesView({ repo, onRefresh }: Props) {
     }
     const desc = description.trim();
     const fullMessage = desc ? `${summary.trim()}\n\n${desc}` : summary.trim();
+    // Line-level selection from the diff gutter: what's ticked is what
+    // gets committed. `content` is the exact file text to stage.
+    const partial = lineSel && lineSel.content != null ? lineSel : null;
+    if (partial && dirtyFile === partial.file) {
+      showToast(
+        `Save your edits in ${partial.file} before committing selected lines`
+      );
+      return;
+    }
     setCommitting(true);
     setBusy("Committing…");
     try {
@@ -270,7 +282,8 @@ export default function ChangesView({ repo, onRefresh }: Props) {
         // Bring the index in line with the ticks — but only spawn a git
         // process where the index actually disagrees: unstage what's ticked
         // off, stage what's ticked on (including resolved conflicts "U"
-        // and unversioned "?").
+        // and unversioned "?"). A file with line selection in the diff
+        // stages the exact checked content instead of the whole file.
         const ops: Promise<unknown>[] = [];
         for (const f of files) {
           if (excluded.has(f.path)) {
@@ -281,7 +294,19 @@ export default function ChangesView({ repo, onRefresh }: Props) {
             f.indexStatus === "?" ||
             f.indexStatus === "U"
           ) {
-            ops.push(git.stage(repo.path, f.path));
+            ops.push(
+              partial && partial.file === f.path
+                ? git.stageContent(repo.path, f.path, partial.content!)
+                : git.stage(repo.path, f.path)
+            );
+          } else if (
+            f.worktreeStatus !== " " &&
+            partial &&
+            partial.file === f.path
+          ) {
+            // Already-staged file with further worktree changes: stage the
+            // checked lines on top of what the index already holds.
+            ops.push(git.stageContent(repo.path, f.path, partial.content!));
           }
         }
         await Promise.all(ops);
@@ -290,6 +315,11 @@ export default function ChangesView({ repo, onRefresh }: Props) {
       setSummary("");
       setDescription("");
       setExcluded(new Set());
+      setLineSel(null);
+      // Partial: the file still has changes on disk — reload the open diff
+      // so it shows what is left. (Safe: partial commits are blocked while
+      // the editor for this file is dirty.)
+      if (partial) bumpDiffReload();
       showToast("Committed");
       onRefresh();
     } catch (e) {

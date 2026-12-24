@@ -82,6 +82,9 @@ export const git = {
     invoke<DiffLine[]>("repo_diff_file", { repo, path, staged, newFile }),
   stage: (repo: string, path: string) =>
     invoke<void>("repo_stage", { repo, path }),
+  /** Stage an exact file content (partial line-level commit). */
+  stageContent: (repo: string, path: string, content: string) =>
+    invoke<void>("repo_stage_content", { repo, path, content }),
   unstage: (repo: string, path: string) =>
     invoke<void>("repo_unstage", { repo, path }),
   discard: (repo: string, path: string) =>

@@ -1425,25 +1425,48 @@ body.resizing-col * {
   background: color-mix(in srgb, var(--color-accent) 30%, transparent);
   color: var(--color-text-primary);
 }
-.diff-cb {
-  width: 11px;
-  height: 11px;
+/* Gutter hover preview — the block a click would toggle. Brighter than
+   .sel so the preview reads as "about to change". */
+.diff-gcell.hov {
+  background: color-mix(in srgb, var(--color-accent) 45%, transparent);
+  color: var(--color-text-primary);
+}
+.diff-gcell.sel.hov {
+  background: color-mix(in srgb, var(--color-accent) 60%, transparent);
+}
+/* Middle strip between the number cells: hover previews both sides,
+   click toggles the changed pair. */
+.diff-gmid {
+  width: 8px;
   flex-shrink: 0;
-  border: 1px solid var(--color-border-secondary);
-  border-radius: 2px;
-  background: var(--color-base);
+  cursor: pointer;
+}
+/* Gutter checkbox — a ✓ marks the lines that go into the commit
+   (GitHub Desktop style); un-ticked lines are left out. */
+.diff-cb {
+  width: 13px;
+  height: 14px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  line-height: 1;
   cursor: pointer;
   position: relative;
 }
-.diff-cb:hover {
-  border-color: var(--color-accent);
+.diff-cb::before {
+  content: "✓";
+  color: var(--color-text-tertiary);
+  opacity: 0;
+  transition: opacity 0.1s ease;
 }
-.diff-cb.on::after {
-  content: "";
-  position: absolute;
-  inset: 1px;
-  border-radius: 1px;
-  background: var(--color-accent);
+.diff-cb:hover::before {
+  opacity: 0.6;
+}
+.diff-cb.on::before {
+  opacity: 1;
+  color: var(--color-text-primary);
 }
 .diff-rows {
   min-width: 100%;

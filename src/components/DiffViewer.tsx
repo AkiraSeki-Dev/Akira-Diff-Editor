@@ -54,6 +54,8 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
   const setDirtyFile = useAppStore((s) => s.setDirtyFile);
   const showToast = useAppStore((s) => s.showToast);
   const merge = useAppStore((s) => s.merge);
+  // Bumped after a partial line-level commit — reloads the diff.
+  const diffReload = useAppStore((s) => s.diffReloadNonce);
 
   const isSvn = repo.kind === "svn";
   // Bumped on every successful load so a pending debounced re-diff from a
@@ -92,6 +94,17 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
   // Line numbers selected for discard.
   const [selAdd, setSelAdd] = useState<Set<number>>(new Set());
   const [selDel, setSelDel] = useState<Set<number>>(new Set());
+  // Commit line selection (GitHub Desktop style): until the user touches a
+  // checkbox there is no selection (the whole file commits); the first
+  // toggle makes every changed line explicitly checked, so what is ticked
+  // is exactly what goes into the commit.
+  const [selMode, setSelMode] = useState(false);
+  // Gutter hover preview: the changed block under the cursor (per side).
+  const [gHov, setGHov] = useState<{
+    del: Set<number>;
+    add: Set<number>;
+  } | null>(null);
+  const gHovSig = useRef("");
   // Hover preview: a range of changed lines (single line or whole block),
   // GitHub Desktop style. Primitives so memoized rows can bail out.
   const [hover, setHover] = useState<{
@@ -185,6 +198,9 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
       setHunkIdx(-1);
       setSelAdd(new Set());
       setSelDel(new Set());
+      setSelMode(false);
+      gHovSig.current = "";
+      setGHov(null);
       setHover(null);
       // Remount the right pane's editor with the fresh doc.
       setLoadToken((t) => t + 1);
@@ -194,17 +210,19 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     } finally {
       setLoaded(true);
     }
-  }, [commit, repo.path, path, isSvn, isStaged, isUntracked, isImage, isConflict, showToast, setDirtyFile]);
+  }, [commit, repo.path, path, isSvn, isStaged, isUntracked, isImage, isConflict, diffReload, showToast, setDirtyFile]);
 
   useEffect(() => {
     setLoaded(false);
     load();
   }, [load]);
 
-  // Clear the dirty flag if this file is closed without saving.
+  // Clear the dirty flag (and line selection) if this file is closed
+  // without saving.
   useEffect(
     () => () => {
       useAppStore.getState().setDirtyFile(null);
+      useAppStore.getState().setLineSel(null);
     },
     []
   );
@@ -695,7 +713,17 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
 
   const selCount = selAdd.size + selDel.size;
 
+  /** First user interaction: start from "everything checked" so a click
+      un-ticks lines instead of ticking them. */
+  const beginExplicit = () => {
+    if (selMode) return;
+    setSelMode(true);
+    setSelAdd(new Set(addLines));
+    setSelDel(new Set(delLines));
+  };
+
   const toggleSel = (side: Side, n: number) => {
+    beginExplicit();
     const up = (prev: Set<number>) => {
       const s = new Set(prev);
       if (s.has(n)) s.delete(n);
@@ -717,6 +745,7 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
 
   /** Toggle a whole block: all selected -> clear, otherwise select. */
   const toggleBlock = (side: Side, n: number) => {
+    beginExplicit();
     const set = side === "add" ? addLines : delLines;
     const [lo, hi] = blockRange(set, n);
     const block: number[] = [];
@@ -735,6 +764,7 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
   };
 
   const toggleAll = (side: Side) => {
+    beginExplicit();
     if (side === "add") {
       const all = addLines.size > 0 && selAdd.size === addLines.size;
       setSelAdd(all ? new Set() : new Set(addLines));
@@ -847,6 +877,33 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
       showToast(`Discard failed: ${String(e)}`);
     }
   };
+
+  // Mirror the gutter checkboxes to the store so the commit can stage
+  // exactly what is ticked (partial line-level commit).
+  useEffect(() => {
+    if (commit) return; // history view — read-only
+    if (!selMode) {
+      useAppStore.getState().setLineSel(null);
+      return;
+    }
+    const allOn =
+      selAdd.size === addLines.size && selDel.size === delLines.size;
+    useAppStore.getState().setLineSel({
+      file: path,
+      content: allOn ? null : rebuild(),
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    commit,
+    selMode,
+    selAdd,
+    selDel,
+    addLines,
+    delLines,
+    path,
+    diffLines,
+    newText,
+  ]);
 
   // ----- delegated row interaction --------------------------------------
   // Rows carry data-line (and the edge/line-number spans carry data-edge /
@@ -1051,18 +1108,80 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
         selO={oDel && it.o != null && selDel.has(it.o)}
         selN={nAdd && it.n != null && selAdd.has(it.n)}
         selectable={!commit}
+        hovO={gHov != null && oDel && it.o != null && gHov.del.has(it.o)}
+        hovN={gHov != null && nAdd && it.n != null && gHov.add.has(it.n)}
       />
     );
   };
 
   const onGutterClick = (e: React.MouseEvent) => {
-    const cell = (e.target as HTMLElement).closest<HTMLElement>("[data-side]");
+    const t = e.target as HTMLElement;
+    const mid = t.closest<HTMLElement>("[data-mid]");
+    if (mid) {
+      // Middle strip: toggle both sides of the row (a changed pair).
+      const o = Number(mid.getAttribute("data-o"));
+      const n = Number(mid.getAttribute("data-n"));
+      if (o && delLines.has(o)) toggleBlock("del", o);
+      if (n && addLines.has(n)) toggleBlock("add", n);
+      return;
+    }
+    const cell = t.closest<HTMLElement>("[data-side]");
     if (!cell) return;
     const side = cell.getAttribute("data-side") as Side;
     const line = Number(cell.getAttribute("data-line"));
     if (!line) return;
     if (side === "del") toggleBlockSafe("del", line, e);
     else toggleBlockSafe("add", line, e);
+  };
+  // Gutter hover: the left half previews the old-side changed block, the
+  // right half the new-side block, the thin middle strip both — the same
+  // blocks a click would toggle.
+  const changedBlock = (set: Set<number>, n: number): Set<number> => {
+    const [lo, hi] = blockRange(set, n);
+    const s = new Set<number>();
+    for (let x = lo; x <= hi; x++) s.add(x);
+    return s;
+  };
+  const setGHovAt = (del: Set<number> | null, add: Set<number> | null) => {
+    const sig =
+      (del ? [...del].join(",") : "") +
+      "\u0000" +
+      (add ? [...add].join(",") : "");
+    if (sig === gHovSig.current) return;
+    gHovSig.current = sig;
+    setGHov(
+      del || add ? { del: del ?? new Set(), add: add ?? new Set() } : null
+    );
+  };
+  const onGutterOver = (e: React.MouseEvent) => {
+    const t = e.target as HTMLElement;
+    const cell = t.closest<HTMLElement>("[data-side]");
+    if (cell) {
+      const line = Number(cell.getAttribute("data-line"));
+      if (!line) {
+        setGHovAt(null, null);
+        return;
+      }
+      if (cell.getAttribute("data-side") === "del")
+        setGHovAt(changedBlock(delLines, line), null);
+      else setGHovAt(null, changedBlock(addLines, line));
+      return;
+    }
+    const mid = t.closest<HTMLElement>("[data-mid]");
+    if (mid) {
+      const o = Number(mid.getAttribute("data-o"));
+      const n = Number(mid.getAttribute("data-n"));
+      setGHovAt(
+        o && delLines.has(o) ? changedBlock(delLines, o) : null,
+        n && addLines.has(n) ? changedBlock(addLines, n) : null
+      );
+      return;
+    }
+    setGHovAt(null, null);
+  };
+  const onGutterOut = (e: React.MouseEvent) => {
+    const to = e.relatedTarget as HTMLElement | null;
+    if (!to || !to.closest(".diff-gutter")) setGHovAt(null, null);
   };
   // Checkbox area = single line; the number area = whole block (like the
   // pane edge strips).
@@ -1216,6 +1335,8 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
             ref={gutterRef}
             onWheel={forwardWheel}
             onClick={onGutterClick}
+            onMouseOver={onGutterOver}
+            onMouseOut={onGutterOut}
           >
             <div className="diff-rows">
               {view.items.map(renderGutterItem)}
@@ -1409,6 +1530,8 @@ const GutterRow = memo(function GutterRow({
   selO,
   selN,
   selectable,
+  hovO,
+  hovN,
 }: {
   o: number | null;
   n: number | null;
@@ -1417,6 +1540,8 @@ const GutterRow = memo(function GutterRow({
   selO: boolean;
   selN: boolean;
   selectable: boolean;
+  hovO: boolean;
+  hovN: boolean;
 }) {
   return (
     <div
@@ -1427,7 +1552,7 @@ const GutterRow = memo(function GutterRow({
       <span
         className={`diff-gcell diff-gcell-o${oDel ? " chg-del" : ""}${
           selO ? " sel" : ""
-        }`}
+        }${hovO ? " hov" : ""}`}
         data-side={o != null && oDel ? "del" : undefined}
         data-line={o != null && oDel ? o : undefined}
       >
@@ -1440,10 +1565,17 @@ const GutterRow = memo(function GutterRow({
           </>
         )}
       </span>
+      {/* Middle strip: hover previews both sides, click toggles the pair. */}
+      <span
+        className="diff-gmid"
+        data-mid
+        data-o={oDel && o != null ? o : undefined}
+        data-n={nAdd && n != null ? n : undefined}
+      />
       <span
         className={`diff-gcell diff-gcell-n${nAdd ? " chg-add" : ""}${
           selN ? " sel" : ""
-        }`}
+        }${hovN ? " hov" : ""}`}
         data-side={n != null && nAdd ? "add" : undefined}
         data-line={n != null && nAdd ? n : undefined}
       >

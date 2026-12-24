@@ -96,6 +96,15 @@ interface AppState {
   diff: DiffLine[];
   /** File with unsaved editor changes (null when everything is saved). */
   dirtyFile: string | null;
+  /**
+   * Line-level commit selection for the open working-changes diff. The
+   * gutter checkboxes decide what goes into the commit: `content` is the
+   * exact file content to stage (null = every line checked, stage the
+   * whole file). Absent = user never touched the checkboxes.
+   */
+  lineSel: { file: string; content: string | null } | null;
+  /** Bumped after a partial line-level commit — the open diff reloads. */
+  diffReloadNonce: number;
   /** History tab: selected commit and the file shown in the diff. */
   historyCommit: Commit | null;
   historyFiles: CommitFile[] | null;
@@ -160,6 +169,8 @@ interface AppState {
   setHistoryFiles: (f: CommitFile[] | null) => void;
   setHistoryFile: (p: string | null) => void;
   setDiff: (d: DiffLine[]) => void;
+  setLineSel: (l: AppState["lineSel"]) => void;
+  bumpDiffReload: () => void;
   setLoading: (b: boolean) => void;
   setBusy: (label: string | null) => void;
   setGitProgress: (
@@ -191,6 +202,8 @@ export const useAppStore = create<AppState>((set) => ({
   selectedFile: null,
   diff: [],
   dirtyFile: null,
+  lineSel: null,
+  diffReloadNonce: 0,
   historyCommit: null,
   historyFiles: null,
   historyFile: null,
@@ -261,6 +274,7 @@ export const useAppStore = create<AppState>((set) => ({
       selectedFile: null,
       diff: [],
       dirtyFile: null,
+      lineSel: null,
       historyCommit: null,
       historyFiles: null,
       historyFile: null,
@@ -301,6 +315,9 @@ export const useAppStore = create<AppState>((set) => ({
   setMerge: (m) => set({ merge: m }),
   setSelectedFile: (p) => set({ selectedFile: p, diff: [], dirtyFile: null }),
   setDirtyFile: (p) => set({ dirtyFile: p }),
+  setLineSel: (l) => set({ lineSel: l }),
+  bumpDiffReload: () =>
+    set((s) => ({ diffReloadNonce: s.diffReloadNonce + 1 })),
   setHistoryCommit: (c) =>
     set({ historyCommit: c, historyFiles: null, historyFile: null }),
   setHistoryFiles: (f) => set({ historyFiles: f }),
