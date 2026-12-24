@@ -705,9 +705,37 @@
   display: flex;
 }
 /* GitHub-Desktop style: one full-width commit bar across the bottom. */
-.commit-panel-actions > .btn {
+.commit-btn-wrap {
+  position: relative;
+  display: flex;
+  flex: 1;
+}
+.commit-btn-wrap .btn {
   width: 100%;
   padding: 10px 12px;
+}
+/* Hover tooltip while the commit is blocked. */
+.commit-btn-wrap.blocked::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-primary);
+  font-size: 12px;
+  line-height: 1.4;
+  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+  z-index: 10;
+}
+.commit-btn-wrap.blocked:hover::after {
+  opacity: 1;
 }
 .btn:disabled {
   cursor: not-allowed;

@@ -129,6 +129,13 @@ export default function ChangesView({ repo, onRefresh }: Props) {
   const autoText = singleFile
     ? `${verbFor(singleFile)} ${baseName(singleFile.path)}`
     : null;
+  // Hover tooltip above the darkened commit button (GitHub style).
+  const commitTip =
+    checkedCount === 0
+      ? "Tick at least one file to commit"
+      : autoText === null && summary.trim() === ""
+        ? "Write a commit message first"
+        : null;
   const lastAuto = useRef<string | null>(null);
   useEffect(() => {
     // Capture before mutating — the state updater may run after this body,
@@ -426,21 +433,28 @@ export default function ChangesView({ repo, onRefresh }: Props) {
             placeholder="Description (optional)"
           />
           <div className="commit-panel-actions">
-            <button
-              className="btn btn-primary"
-              onClick={commit}
-              disabled={
-                committing ||
-                checkedCount === 0 ||
-                // Multi-file: the placeholder is not a message — block until
-                // the user writes a real summary.
-                (autoText === null && summary.trim() === "")
+            <span
+              className={
+                "commit-btn-wrap" + (commitTip ? " blocked" : "")
               }
+              data-tip={commitTip ?? ""}
             >
-              {committing
-                ? "Committing…"
-                : `Commit to ${status?.branch ?? "…"}`}
-            </button>
+              <button
+                className="btn btn-primary"
+                onClick={commit}
+                disabled={
+                  committing ||
+                  checkedCount === 0 ||
+                  // Multi-file: the placeholder is not a message — block
+                  // until the user writes a real summary.
+                  (autoText === null && summary.trim() === "")
+                }
+              >
+                {committing
+                  ? "Committing…"
+                  : `Commit to ${status?.branch ?? "…"}`}
+              </button>
+            </span>
           </div>
         </div>
       )}
