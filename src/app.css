@@ -1719,6 +1719,16 @@ body.resizing-col * {
   color: var(--color-text-tertiary);
   text-align: center;
 }
+.gh-orgs-hint {
+  margin: 0 8px 6px;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--color-warning);
+  background: var(--color-surface-raised);
+  border: 0.5px solid var(--color-border);
+  border-radius: 6px;
+}
 .gh-empty-block {
   padding: 24px 12px;
   line-height: 1.6;

@@ -39,6 +39,9 @@ export default function CloneDialog() {
   const [selected, setSelected] = useState<string | null>(null);
   const [cloning, setCloning] = useState(false);
   const [ghCollapsed, setGhCollapsed] = useState<Record<string, boolean>>({});
+  // True when /user/orgs was refused — the token predates the read:org
+  // scope, so org membership can't be enumerated.
+  const [ghOrgsUnreadable, setGhOrgsUnreadable] = useState(false);
 
   const loadGhRepos = async () => {
     if (!account?.token) {
@@ -47,6 +50,7 @@ export default function CloneDialog() {
     }
     setGhRepos(null);
     setGhError(null);
+    setGhOrgsUnreadable(false);
     const api = async (path: string): Promise<any[]> => {
       const res = await fetch(`https://api.github.com${path}`, {
         headers: {
@@ -57,6 +61,19 @@ export default function CloneDialog() {
       if (!res.ok) throw new Error(`GitHub API ${res.status}`);
       return res.json();
     };
+    // GitHub caps a page at 100; follow pages so big orgs list fully
+    // (bounded — no one is cloning 1500 repos from a dropdown).
+    const apiAll = async (path: string, maxPages = 3): Promise<any[]> => {
+      const out: any[] = [];
+      for (let page = 1; page <= maxPages; page++) {
+        const batch: any[] = await api(
+          `${path}${path.includes("?") ? "&" : "?"}page=${page}`
+        );
+        out.push(...batch);
+        if (batch.length < 100) break;
+      }
+      return out;
+    };
     const toRepo = (r: any): GhRepo => ({
       full: r.full_name,
       name: r.name,
@@ -65,7 +82,7 @@ export default function CloneDialog() {
     });
     try {
       // Own + collaborator + org-member repos in one call.
-      const own: any[] = await api(
+      const own: any[] = await apiAll(
         "/user/repos?per_page=100&affiliation=owner,collaborator,organization_member"
       );
       const map = new Map<string, GhRepo>();
@@ -77,12 +94,13 @@ export default function CloneDialog() {
       try {
         orgs = await api("/user/orgs?per_page=100");
       } catch {
-        /* token without read:org — list stays personal-only */
+        /* token without read:org — flag it below the list */
+        setGhOrgsUnreadable(true);
       }
       await Promise.all(
         orgs.map(async (o) => {
           try {
-            const repos: any[] = await api(
+            const repos: any[] = await apiAll(
               `/orgs/${encodeURIComponent(o.login)}/repos?per_page=100`
             );
             for (const r of repos)
@@ -231,6 +249,13 @@ export default function CloneDialog() {
               </button>
             </div>
             <div className="gh-section-label">Your repositories</div>
+            {ghOrgsUnreadable && (
+              <div className="gh-orgs-hint">
+                Some organizations may be missing — your saved GitHub
+                token predates the <b>read:org</b> scope. Sign out and back
+                in below to refresh it, then hit refresh.
+              </div>
+            )}
             <div className="gh-list">
               {ghRepos === null && (
                 <div className="gh-empty">Loading repositories…</div>
