@@ -729,6 +729,11 @@
 .history-files-col {
   flex: 1;
 }
+/* The 4px drag strip between the two columns must match their surface,
+   or the app's darker base shows through as a black bar. */
+.history .pane-resizer {
+  background: var(--color-surface);
+}
 .hist-col-head {
   flex-shrink: 0;
   padding: 8px 12px 7px;
