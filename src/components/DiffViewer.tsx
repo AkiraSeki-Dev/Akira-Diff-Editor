@@ -70,6 +70,9 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
 
   const [oldText, setOldText] = useState("");
   const [newText, setNewText] = useState("");
+  // The right side's text as it was at load — word ranges are cached from
+  // it; an edited line re-derives its ranges live against the old line.
+  const [loadedNewText, setLoadedNewText] = useState("");
   const [diffLines, setDiffLines] = useState<DiffLine[]>([]);
   const [addLines, setAddLines] = useState<Set<number>>(new Set());
   const [delLines, setDelLines] = useState<Set<number>>(new Set());
@@ -163,6 +166,7 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
       }
       setDiffLines(diff);
       setNewText(newSide);
+      setLoadedNewText(newSide);
       setOldText(oldSide);
       setAddLines(adds);
       setDelLines(dels);
@@ -196,6 +200,10 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
 
   const oldLines = useMemo(() => oldText.split("\n"), [oldText]);
   const newLines = useMemo(() => newText.split("\n"), [newText]);
+  const loadedNewLines = useMemo(
+    () => loadedNewText.split("\n"),
+    [loadedNewText]
+  );
 
   // ----- aligned render model ---------------------------------------------
   // The diff is sparse (-U3), but its hunk headers carry line numbers, so
@@ -1070,19 +1078,31 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
   };
   // Working-copy right pane: an input per new-file line, an empty bar
   // where the new side has no line (GitHub Desktop's empty blocks).
+  // Word marks: the cached ranges are valid while the line is unedited;
+  // an edited line re-derives them live against its paired old line.
   const renderEditableItem = (it: ViewItem) => {
     if (it.t !== "row") return null;
     if (it.n == null)
       return <div key={it.key} className="diff-row diff-empty" />;
+    const n = it.n;
+    const value = newLines[n - 1] ?? "";
+    let ranges: CharRange[] | undefined;
+    if (it.o != null && (addLines.has(n) || delLines.has(it.o))) {
+      ranges =
+        loadedNewLines[n - 1] === value
+          ? wordMap.n.get(n)
+          : wordRanges(oldLines[it.o - 1] ?? "", value)?.new;
+    }
     return (
       <EditableRow
         key={it.key}
-        n={it.n}
-        value={newLines[it.n - 1] ?? ""}
-        added={addLines.has(it.n)}
-        sel={selAdd.has(it.n)}
-        flash={flashLine === it.n}
+        n={n}
+        value={value}
+        added={addLines.has(n)}
+        sel={selAdd.has(n)}
+        flash={flashLine === n}
         note={it.noteSide === "r" || it.noteSide === "b" ? it.note : undefined}
+        ranges={ranges}
         setRef={setInputRef}
       />
     );
@@ -1369,6 +1389,29 @@ const PlainRow = memo(function PlainRow({
 });
 
 /**
+ * Split a line around the word-diff ranges. Ranges are clamped to the text
+ * so a stale range set (edited line) can never throw or paint outside it.
+ */
+function renderWithRanges(text: string, ranges: CharRange[]): ReactNode {
+  const parts: ReactNode[] = [];
+  let cur = 0;
+  for (const [s, e] of ranges) {
+    const ss = Math.min(s, text.length);
+    const es = Math.min(e, text.length);
+    if (ss > cur) parts.push(text.slice(cur, ss));
+    if (es > ss)
+      parts.push(
+        <mark key={s} className="diff-word">
+          {text.slice(ss, es)}
+        </mark>
+      );
+    cur = Math.max(cur, es);
+  }
+  if (cur < text.length) parts.push(text.slice(cur));
+  return parts;
+}
+
+/**
  * A changed (add/del) diff row. Memoized on primitives — hover, selection
  * and the cached word ranges all compare by value/reference, so a hover on
  * one line doesn't re-render its thousands of neighbours.
@@ -1396,22 +1439,8 @@ const DiffRow = memo(function DiffRow({
   ranges?: CharRange[];
   note?: string;
 }) {
-  let body: ReactNode = text;
-  if (ranges && ranges.length > 0) {
-    const parts: ReactNode[] = [];
-    let cur = 0;
-    for (const [s, e] of ranges) {
-      if (s > cur) parts.push(text.slice(cur, s));
-      parts.push(
-        <mark key={s} className="diff-word">
-          {text.slice(s, e)}
-        </mark>
-      );
-      cur = e;
-    }
-    if (cur < text.length) parts.push(text.slice(cur));
-    body = parts;
-  }
+  const body: ReactNode =
+    ranges && ranges.length > 0 ? renderWithRanges(text, ranges) : text;
   const cls = `diff-row ${change}${interactive ? " clickable" : ""}${
     sel ? " sel" : ""
   }${hov ? " hov" : ""}${flash ? " flash" : ""}`;
@@ -1447,6 +1476,11 @@ const DiffRow = memo(function DiffRow({
  * new-file line. The input is sized to its text (size attribute, mono
  * font) so a long line stretches the row exactly like the left pane's
  * pre-wrapped text, and horizontal scrolling stays in step.
+ *
+ * Word-level diff marks can't live inside an input, so when the line has
+ * them a transparent ghost copy of the line sits behind the input — same
+ * mono metrics, nothing visible but the <mark> backgrounds — painting the
+ * marks under the input's text, GitHub Desktop style.
  */
 const EditableRow = memo(function EditableRow({
   n,
@@ -1455,6 +1489,7 @@ const EditableRow = memo(function EditableRow({
   sel,
   flash,
   note,
+  ranges,
   setRef,
 }: {
   n: number;
@@ -1463,6 +1498,7 @@ const EditableRow = memo(function EditableRow({
   sel: boolean;
   flash: boolean;
   note?: string;
+  ranges?: CharRange[];
   setRef: (el: HTMLInputElement | null) => void;
 }) {
   const cls = `diff-row${added ? " add" : ""}${sel ? " sel" : ""}${
@@ -1471,17 +1507,24 @@ const EditableRow = memo(function EditableRow({
   return (
     <div data-line={n} className={cls}>
       <span className="diff-text">{added ? "+ " : "  "}</span>
-      <input
-        ref={setRef}
-        className="diff-input"
-        size={Math.max(value.length, 1)}
-        value={value}
-        onChange={noopChange}
-        spellCheck={false}
-        autoComplete="off"
-        autoCorrect="off"
-        autoCapitalize="off"
-      />
+      <span className="diff-edit-cell">
+        {ranges && ranges.length > 0 && (
+          <span className="diff-edit-ghost">
+            {renderWithRanges(value, ranges)}
+          </span>
+        )}
+        <input
+          ref={setRef}
+          className="diff-input"
+          size={Math.max(value.length, 1)}
+          value={value}
+          onChange={noopChange}
+          spellCheck={false}
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+        />
+      </span>
       {note && <span className="diff-note">⊘ {note}</span>}
     </div>
   );

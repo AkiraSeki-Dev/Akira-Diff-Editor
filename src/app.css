@@ -1512,8 +1512,9 @@ body.resizing-col * {
 /* One line of the right pane's editor. Sized to its text via the size
    attribute (mono font), so a long line stretches the row exactly like
    the left pane's pre-wrapped text and horizontal scrolling stays in
-   step with the other columns. */
+   step with the other columns. Sits above the word-mark ghost. */
 .diff-input {
+  position: relative;
   flex: 0 0 auto;
   border: none;
   outline: none;
@@ -1529,6 +1530,27 @@ body.resizing-col * {
 }
 .diff-input::selection {
   background: color-mix(in srgb, var(--color-accent) 40%, transparent);
+}
+/* Word-mark ghost behind the input: a transparent copy of the line with
+   the same mono metrics — only the <mark> backgrounds are visible, so
+   the marks paint under the input's text. */
+.diff-edit-cell {
+  position: relative;
+  flex: 0 0 auto;
+}
+.diff-edit-ghost {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 20px;
+  white-space: pre;
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  line-height: 20px;
+  color: transparent;
+  pointer-events: none;
+  user-select: none;
+  tab-size: 4;
 }
 
 /* ---------- Image diff (2-up comparison) ---------- */
