@@ -711,10 +711,45 @@
 .history {
   flex: 1;
   display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+/* Row holding the two columns; positioning context for the
+   full-height column-divider handle. */
+.hist-cols {
+  flex: 1;
+  display: flex;
   flex-direction: row;
   min-height: 0;
-  /* Positioning context for the full-height column-divider handle. */
   position: relative;
+}
+/* SVN: revision search bar, in the same slot as the Changes filter —
+   right under the tabs, above the column headers. */
+.hist-search-bar {
+  flex-shrink: 0;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--color-border);
+  display: flex;
+}
+.hist-search-bar input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-base);
+  color: var(--color-text-primary);
+  font-size: 13px;
+  font-family: var(--font-sans);
+  padding: 0 9px;
+  height: 30px;
+  outline: none;
+  transition: border-color 0.12s ease;
+}
+.hist-search-bar input:focus {
+  border-color: var(--color-accent);
+}
+.hist-search-bar input::placeholder {
+  color: var(--color-text-tertiary);
 }
 /* The two columns: commits (or revisions) + changed files, each with a
    small header label. */
@@ -1160,28 +1195,6 @@ body.resizing-col * {
   padding: 1px 6px;
   margin-right: 5px;
   vertical-align: baseline;
-}
-/* SVN revision search, under the Revisions header. */
-.hist-search {
-  flex-shrink: 0;
-  width: calc(100% - 20px);
-  margin: 8px 10px 6px;
-  height: 28px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-base);
-  color: var(--color-text-primary);
-  font-size: 12px;
-  font-family: var(--font-sans);
-  padding: 0 9px;
-  outline: none;
-  transition: border-color 0.12s ease;
-}
-.hist-search:focus {
-  border-color: var(--color-accent);
-}
-.hist-search::placeholder {
-  color: var(--color-text-tertiary);
 }
 
 

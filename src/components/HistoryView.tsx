@@ -320,19 +320,22 @@ export default function HistoryView({ repo, onRefresh }: Props) {
 
   return (
     <div className="history">
+      {/* SVN: revision search in the same slot as the Changes filter. */}
+      {isSvn && (
+        <div className="hist-search-bar">
+          <input
+            placeholder="Search revisions…"
+            value={histSearch}
+            onChange={(e) => setHistSearch(e.target.value)}
+          />
+        </div>
+      )}
+      <div className="hist-cols">
       {/* Commits / Revisions column */}
       <div className="history-col history-commits-col">
         <div className="hist-col-head">
           {isSvn ? "Revisions" : "Commits"}
         </div>
-        {isSvn && (
-          <input
-            className="hist-search"
-            placeholder="Search revisions…"
-            value={histSearch}
-            onChange={(e) => setHistSearch(e.target.value)}
-          />
-        )}
         <div className="history-list">
           {visibleCommits.length === 0 ? (
             <div className="changes-empty">
@@ -407,6 +410,7 @@ export default function HistoryView({ repo, onRefresh }: Props) {
         title="Drag to resize"
         onMouseDown={startHistResize}
       />
+      </div>
 
       {ctxFile && (
         <div
