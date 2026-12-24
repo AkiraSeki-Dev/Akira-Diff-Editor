@@ -288,29 +288,29 @@ pub(crate) async fn svn_revision_files(
 }
 
 fn svn_revision_files_sync(repo: String, rev: String) -> Result<Vec<CommitFile>, String> {
+    // `svn log -v` returns the changed-path list with the log entry —
+    // it only fetches revision *metadata* from the server. The old
+    // `svn diff --summarize -c <rev>` had to download the full contents
+    // of both revisions to summarise them, which made every revision
+    // click slow on big repos.
     let out = run_svn(
         &repo,
-        &[arg("diff"), arg("--summarize"), arg("-c"), arg(&rev)],
+        &[arg("log"), arg("-c"), arg(&rev), arg("--xml"), arg("--verbose")],
     )?;
+    let doc = roxmltree::Document::parse(&out)
+        .map_err(|e| format!("could not parse svn log: {e}"))?;
     let mut files = Vec::new();
-    for line in out.lines() {
-        // "Modified   trunk/foo.pas" / "Copied   trunk/b (from trunk/a, 122)"
-        let (word, rest) = match line.split_once(char::is_whitespace) {
-            Some((w, r)) => (w, r.trim_start()),
-            None => continue,
-        };
-        let c = word.chars().next().unwrap_or('M');
-        let status = match c {
-            'A' => 'A',
-            'M' => 'M',
-            'D' => 'D',
-            'C' => 'R', // Copied = rename
+    for node in doc
+        .descendants()
+        .filter(|n| n.tag_name().name() == "path")
+    {
+        let status = match node.attribute("action").unwrap_or("modify") {
+            "add" => 'A',
+            "delete" => 'D',
+            "replace" | "copy" => 'R',
             _ => 'M',
         };
-        let path = match rest.find(" (from") {
-            Some(i) => rest[..i].to_string(),
-            None => rest.to_string(),
-        };
+        let path = node.text().unwrap_or("").trim().to_string();
         if path.is_empty() {
             continue;
         }

@@ -352,7 +352,12 @@ export default function HistoryView({ repo, onRefresh }: Props) {
                 className={`history-item ${
                   historyCommit?.hash === c.hash ? "selected" : ""
                 }`}
-                onClick={() => setHistoryCommit(c)}
+                onClick={() => {
+                  // Drop the previous revision's files so the columns
+                  // show "Loading…" instead of a stale empty state.
+                  setHistoryFiles(null);
+                  setHistoryCommit(c);
+                }}
                 onContextMenu={(e) => openCommitCtx(e, c, i)}
               >
                 <span className="history-msg">{c.message}</span>
@@ -382,7 +387,9 @@ export default function HistoryView({ repo, onRefresh }: Props) {
             <div className="changes-empty">
               Select a {isSvn ? "revision" : "commit"} to see its files.
             </div>
-          ) : (historyFiles ?? []).length === 0 ? (
+          ) : historyFiles === null ? (
+            <div className="changes-empty">Loading…</div>
+          ) : historyFiles.length === 0 ? (
             <div className="changes-empty">No files changed.</div>
           ) : (
             (historyFiles ?? []).map((f) => (

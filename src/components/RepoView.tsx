@@ -48,6 +48,7 @@ export default function RepoView({ repo }: { repo: Repo }) {
   const refreshNonce = useAppStore((s) => s.refreshNonce);
   const selectedFile = useAppStore((s) => s.selectedFile);
   const historyCommit = useAppStore((s) => s.historyCommit);
+  const historyFiles = useAppStore((s) => s.historyFiles);
   const historyFile = useAppStore((s) => s.historyFile);
   const activeTab = useAppStore((s) => s.activeTab);
   const setTab = useAppStore((s) => s.setTab);
@@ -721,7 +722,11 @@ export default function RepoView({ repo }: { repo: Repo }) {
             ) : (
               <div className="diff-placeholder">
                 {historyCommit
-                  ? "No files changed in this commit"
+                  ? historyFiles === null
+                    ? "Loading…"
+                    : isSvn
+                      ? "No files changed in this revision"
+                      : "No files changed in this commit"
                   : "Select a commit to see its changes"}
               </div>
             )
