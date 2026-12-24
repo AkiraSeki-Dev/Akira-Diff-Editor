@@ -761,6 +761,40 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     return [lo, hi];
   };
 
+  const rangeArr = (run: [number, number]): number[] => {
+    const r: number[] = [];
+    for (let x = run[0]; x <= run[1]; x++) r.push(x);
+    return r;
+  };
+
+  /** Middle-column click: the whole changed block on BOTH sides is one
+      unit — all ticked -> clear it, otherwise tick it. Both sides always
+      end up in the same state. */
+  const toggleBlockPair = (o: number, n: number) => {
+    const hasO = delLines.has(o);
+    const hasN = addLines.has(n);
+    const ds = hasO ? rangeArr(blockRange(delLines, o)) : [];
+    const as = hasN ? rangeArr(blockRange(addLines, n)) : [];
+    // Ticked state as it will be after beginExplicit (all on if implicit).
+    const curDel = selMode ? selDel : delLines;
+    const curAdd = selMode ? selAdd : addLines;
+    const allOn =
+      ds.every((x) => curDel.has(x)) && as.every((x) => curAdd.has(x));
+    beginExplicit();
+    setSelDel((prev) => {
+      if (!hasO) return prev;
+      const s = new Set(prev);
+      for (const x of ds) allOn ? s.delete(x) : s.add(x);
+      return s;
+    });
+    setSelAdd((prev) => {
+      if (!hasN) return prev;
+      const s = new Set(prev);
+      for (const x of as) allOn ? s.delete(x) : s.add(x);
+      return s;
+    });
+  };
+
   const toggleAll = (side: Side) => {
     beginExplicit();
     if (side === "add") {
@@ -1130,11 +1164,11 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     const t = e.target as HTMLElement;
     const mid = t.closest<HTMLElement>("[data-mid]");
     if (mid) {
-      // Middle column: toggle both sides of this row (a changed pair).
+      // Middle column: toggle the whole block on both sides as one unit.
       const o = Number(mid.getAttribute("data-o"));
       const n = Number(mid.getAttribute("data-n"));
-      if (o && delLines.has(o)) toggleSel("del", o);
-      if (n && addLines.has(n)) toggleSel("add", n);
+      if ((o && delLines.has(o)) || (n && addLines.has(n)))
+        toggleBlockPair(o || n, n || o);
       return;
     }
     // Number box: just this one line.
@@ -1557,8 +1591,8 @@ const GutterRow = memo(function GutterRow({
       }`}
     >
       <span
-        className={`diff-gcell diff-gcell-o${onO ? " on" : ""}${
-          tickO ? " tick" : ""
+        className={`diff-gcell diff-gcell-o${oDel ? " chg" : ""}${
+          onO ? " on" : ""
         }${hovO ? " hov" : ""}`}
         data-side={o != null && oDel ? "del" : undefined}
         data-line={o != null && oDel ? o : undefined}
@@ -1572,17 +1606,17 @@ const GutterRow = memo(function GutterRow({
           </>
         )}
       </span>
-      {/* Middle column: hover previews both sides, click toggles the pair;
-          glows blue while the row's pair is ticked. */}
+      {/* Middle column: hover previews both blocks, click toggles the
+          whole block on both sides; blue while either side is ticked. */}
       <span
-        className={`diff-gmid${onO && onN ? " on" : ""}`}
+        className={`diff-gmid${onO || onN ? " on" : ""}`}
         data-mid
         data-o={oDel && o != null ? o : undefined}
         data-n={nAdd && n != null ? n : undefined}
       />
       <span
-        className={`diff-gcell diff-gcell-n${onN ? " on" : ""}${
-          tickN ? " tick" : ""
+        className={`diff-gcell diff-gcell-n${nAdd ? " chg" : ""}${
+          onN ? " on" : ""
         }${hovN ? " hov" : ""}`}
         data-side={n != null && nAdd ? "add" : undefined}
         data-line={n != null && nAdd ? n : undefined}

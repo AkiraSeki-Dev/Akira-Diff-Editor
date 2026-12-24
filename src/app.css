@@ -1406,20 +1406,19 @@ body.resizing-col * {
 .diff-gutter-bar .diff-gcell {
   justify-content: center;
 }
-/* Changed rows: the whole number cell is a clean solid tint block
-   (red = old line, green = new line). Unticked lines go back to plain. */
+/* Changed rows: every changed number cell keeps its red/green tint
+   (that is the normal, un-ticked colour). Ticked lines go brighter. */
+.diff-gcell-o.chg {
+  background: rgba(248, 81, 73, 0.16);
+}
+.diff-gcell-n.chg {
+  background: rgba(46, 160, 67, 0.16);
+}
 .diff-gcell-o.on {
-  background: rgba(248, 81, 73, 0.3);
+  background: rgba(248, 81, 73, 0.45);
 }
 .diff-gcell-n.on {
-  background: rgba(46, 160, 67, 0.3);
-}
-/* The row carrying the block's tick — a brighter red/green highlight. */
-.diff-gcell-o.on.tick {
-  background: rgba(248, 81, 73, 0.5);
-}
-.diff-gcell-n.on.tick {
-  background: rgba(46, 160, 67, 0.5);
+  background: rgba(46, 160, 67, 0.45);
 }
 /* Gutter hover preview — the block a click would toggle. Brighter than
    .sel so the preview reads as "about to change". */
@@ -1439,17 +1438,18 @@ body.resizing-col * {
   cursor: pointer;
   background: color-mix(in srgb, var(--color-text-tertiary) 8%, transparent);
 }
+/* The middle band is always blue, regardless of the theme accent. */
 .diff-gmid:hover {
-  background: color-mix(in srgb, var(--color-accent) 35%, transparent);
+  background: rgba(56, 139, 253, 0.35);
 }
-/* Row's pair is ticked — the band is solid blue. */
+/* A ticked line on either side — the band is solid blue. */
 .diff-gmid.on {
-  background: var(--color-accent);
-  box-shadow: 0 0 8px color-mix(in srgb, var(--color-accent) 55%, transparent);
+  background: #388bfd;
+  box-shadow: 0 0 8px rgba(56, 139, 253, 0.5);
 }
 .diff-gmid.on:hover {
-  background: var(--color-accent);
-  filter: brightness(1.15);
+  background: #58a0ff;
+  box-shadow: 0 0 8px rgba(56, 139, 253, 0.5);
 }
 /* Gutter checkbox — a ✓ marks the lines that go into the commit
    (GitHub Desktop style); un-ticked lines are left out. */
