@@ -5,6 +5,9 @@ import type { Repo } from "../store/useAppStore";
  * Typed wrappers around the Tauri git commands.
  */
 
+// Client ID of the registered GitHub OAuth app (see src-tauri/src/git.rs).
+export const GITHUB_CLIENT_ID = "Ov23li323CnktACszXcJ";
+
 export interface ChangedFile {
   indexStatus: string;
   worktreeStatus: string;

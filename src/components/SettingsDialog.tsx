@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useAppStore, type Account } from "../store/useAppStore";
 import Modal from "./Modal";
-import { git } from "../lib/git";
+import { git, GITHUB_CLIENT_ID } from "../lib/git";
 import {
   DEFAULT_THEME,
   deriveTheme,
@@ -15,7 +15,7 @@ interface GitHubUser {
 }
 
 /** AKIRA's registered GitHub OAuth App (public id, not a secret). */
-const GITHUB_CLIENT_ID = "Ov23li323CnktACszXcJ";
+
 
 export default function SettingsDialog() {
   const open = useAppStore((s) => s.settingsOpen);

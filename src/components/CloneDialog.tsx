@@ -5,7 +5,7 @@ import {
   baseName,
   repoNameFromUrl,
 } from "../store/useAppStore";
-import { git } from "../lib/git";
+import { git, GITHUB_CLIENT_ID } from "../lib/git";
 import Modal from "./Modal";
 
 const BASE_DIR_KEY = "akira:lastBaseDir";
@@ -38,13 +38,18 @@ export default function CloneDialog() {
   const [filter, setFilter] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const [cloning, setCloning] = useState(false);
+  const [ghRefreshing, setGhRefreshing] = useState(false);
   const [ghCollapsed, setGhCollapsed] = useState<Record<string, boolean>>({});
   // True when /user/orgs was refused — the token predates the read:org
   // scope, so org membership can't be enumerated.
   const [ghOrgsUnreadable, setGhOrgsUnreadable] = useState(false);
 
+  // Reads the account from the store (not the render closure) so a
+  // re-auth mid-dialog picks up the freshly issued token.
   const loadGhRepos = async () => {
-    if (!account?.token) {
+    const { accounts, activeAccountId } = useAppStore.getState();
+    const acc = accounts.find((a) => a.id === activeAccountId) ?? null;
+    if (!acc?.token) {
       setGhRepos([]);
       return;
     }
@@ -54,7 +59,7 @@ export default function CloneDialog() {
     const api = async (path: string): Promise<any[]> => {
       const res = await fetch(`https://api.github.com${path}`, {
         headers: {
-          Authorization: `token ${account.token}`,
+          Authorization: `token ${acc.token}`,
           Accept: "application/vnd.github+json",
         },
       });
@@ -115,6 +120,39 @@ export default function CloneDialog() {
       );
     } catch (e) {
       setGhError(String(e));
+    }
+  };
+
+  // One-click re-authorization: re-runs the browser OAuth (GitHub issues
+  // a fresh token carrying read:org), stores it, reloads the list.
+  const refreshGhAccess = async () => {
+    setGhRefreshing(true);
+    try {
+      const token = await git.oauthLogin(GITHUB_CLIENT_ID);
+      const res = await fetch("https://api.github.com/user", {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/vnd.github+json",
+        },
+      });
+      if (!res.ok) throw new Error(`verification failed (${res.status})`);
+      const data = (await res.json()) as any;
+      const acc = {
+        id: data.login as string,
+        login: data.login as string,
+        name: (data.name ?? data.login) as string,
+        avatarUrl: data.avatar_url as string,
+        token,
+      };
+      await git.saveCredentials(acc.login, acc.token);
+      useAppStore.getState().signIn(acc);
+      await loadGhRepos();
+    } catch (e) {
+      showToast(
+        `GitHub re-authorization failed: ${String(e).replace(/^Error: /, "")}`
+      );
+    } finally {
+      setGhRefreshing(false);
     }
   };
 
@@ -252,8 +290,17 @@ export default function CloneDialog() {
             {ghOrgsUnreadable && (
               <div className="gh-orgs-hint">
                 Some organizations may be missing — your saved GitHub
-                token predates the <b>read:org</b> scope. Sign out and back
-                in below to refresh it, then hit refresh.
+                token predates the <b>read:org</b> scope.{" "}
+                <button
+                  className="link-btn"
+                  disabled={ghRefreshing}
+                  onClick={refreshGhAccess}
+                >
+                  {ghRefreshing
+                    ? "Waiting for the browser…"
+                    : "Refresh access"}
+                </button>{" "}
+                to get a fresh token, then the list reloads.
               </div>
             )}
             <div className="gh-list">
