@@ -535,12 +535,12 @@ export default function RepoView({ repo }: { repo: Repo }) {
 
   return (
     <div
-      className={`repo-view ${activeTab === "history" ? "is-history" : ""}`}
+      className="repo-view"
       style={
         {
           "--left-w": `${leftWidth}px`,
-          // Also on .repo-view so the tab-row divider line can align
-          // with the history columns below (see .tabs::after).
+          // On .repo-view (inherited by .history) so the commits column
+          // width survives without its own inline style.
           "--hist-list-w": `${histListWidth}px`,
         } as React.CSSProperties
       }
