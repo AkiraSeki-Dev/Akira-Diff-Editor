@@ -713,6 +713,8 @@
   display: flex;
   flex-direction: row;
   min-height: 0;
+  /* Positioning context for the full-height column-divider handle. */
+  position: relative;
 }
 /* The two columns: commits (or revisions) + changed files, each with a
    small header label. */
@@ -725,9 +727,6 @@
 .history-commits-col {
   width: var(--hist-list-w, 260px);
   flex-shrink: 0;
-  /* Hairline divider to the files column. Deliberately does NOT extend
-     into the tab row — the tab divider is its own separate line. */
-  border-right: 1px solid var(--color-border);
 }
 .history-files-col {
   flex: 1;
@@ -763,22 +762,6 @@
   min-height: 0;
   position: relative;
 }
-/* One continuous divider between the left column and the diff pane,
-   from the very top of the window to the bottom — instead of each
-   section (header / tabs / body) drawing its own piece. */
-.repo-view::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: var(--left-w, 420px);
-  width: 1px;
-  /* z-index 1: above the panes' normal content, but below the resizer
-     (z-index 5) so its accent highlight can cover this line on hover. */
-  background: var(--color-border);
-  z-index: 1;
-  pointer-events: none;
-}
 .repo-body {
   flex: 1;
   display: flex;
@@ -792,7 +775,8 @@
   flex-direction: column;
   min-height: 0;
 }
-/* Draggable divider between the left pane and the diff pane. */
+/* Drag handle: an invisible strip whose only visible part is the 1px
+   hairline down its middle — no background, so no bar shows. */
 .pane-resizer {
   width: 4px;
   flex-shrink: 0;
@@ -800,17 +784,32 @@
   position: relative;
   z-index: 5;
 }
-/* Visible hairline at rest (the main one overlaps .repo-view::before at
-   the same x and colour); turns the accent on hover / drag. */
+/* The divider hairline, centred on the strip; accent on hover / drag. */
 .pane-resizer::after {
   content: "";
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 0;
+  left: 50%;
+  transform: translateX(-50%);
   width: 1px;
   background: var(--color-border);
   transition: background 0.12s ease;
+}
+/* Full-height absolutely-positioned variants: the strip is centred ON
+   the divider x, overlapping 2px of each side, transparent throughout. */
+.pane-resizer.edge-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  transform: translateX(-50%);
+  background: transparent;
+}
+.pane-resizer.edge-resizer.main-edge {
+  left: var(--left-w, 420px);
+}
+.pane-resizer.edge-resizer.hist-edge {
+  left: var(--hist-list-w, 260px);
 }
 .pane-resizer:hover::after,
 .pane-resizer.active::after {

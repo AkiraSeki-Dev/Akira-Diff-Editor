@@ -4,6 +4,7 @@ import { useAppStore } from "../store/useAppStore";
 import { git } from "../lib/git";
 import { svn } from "../lib/svn";
 import type { Commit } from "../lib/git";
+import { startColResize } from "../lib/resize";
 import PromptDialog from "./PromptDialog";
 
 interface Props {
@@ -35,6 +36,8 @@ export default function HistoryView({ repo, onRefresh }: Props) {
   const setHistoryFiles = useAppStore((s) => s.setHistoryFiles);
   const historyFile = useAppStore((s) => s.historyFile);
   const setHistoryFile = useAppStore((s) => s.setHistoryFile);
+  const histListWidth = useAppStore((s) => s.histListWidth);
+  const setHistListWidth = useAppStore((s) => s.setHistListWidth);
   const [commits, setCommits] = useState<Commit[] | null>(null);
   const isSvn = repo.kind === "svn";
   const [ctxFile, setCtxFile] = useState<{
@@ -278,6 +281,17 @@ export default function HistoryView({ repo, onRefresh }: Props) {
   // Narrowed reorder spec (the union type can't see canUp/canDown).
   const reorderSpec = dialog && dialog.kind === "reorder" ? dialog : null;
 
+  const startHistResize = (e: React.MouseEvent) => {
+    // Parent is the .history row; keep at least 160px for the file column.
+    const row = e.currentTarget.parentElement;
+    startColResize(e, {
+      min: 120,
+      max: (row?.clientWidth ?? 400) - 160,
+      get: () => histListWidth,
+      set: setHistListWidth,
+    });
+  };
+
   return (
     <div className="history">
       {/* Commits / Revisions column */}
@@ -339,6 +353,13 @@ export default function HistoryView({ repo, onRefresh }: Props) {
           )}
         </div>
       </div>
+
+      {/* Invisible full-height drag handle centred on the divider line. */}
+      <div
+        className="pane-resizer edge-resizer hist-edge"
+        title="Drag to resize"
+        onMouseDown={startHistResize}
+      />
 
       {ctxFile && (
         <div

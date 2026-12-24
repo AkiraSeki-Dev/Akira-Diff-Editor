@@ -3,6 +3,7 @@ import type { Repo } from "../store/useAppStore";
 import { useAppStore } from "../store/useAppStore";
 import { git, type UpstreamDiff, type RepoStatus } from "../lib/git";
 import { svn } from "../lib/svn";
+import { startColResize } from "../lib/resize";
 import ChangesView from "./ChangesView";
 import HistoryView from "./HistoryView";
 import DiffViewer from "./DiffViewer";
@@ -51,6 +52,7 @@ export default function RepoView({ repo }: { repo: Repo }) {
   const activeTab = useAppStore((s) => s.activeTab);
   const setTab = useAppStore((s) => s.setTab);
   const leftWidth = useAppStore((s) => s.leftWidth);
+  const setLeftWidth = useAppStore((s) => s.setLeftWidth);
   const histListWidth = useAppStore((s) => s.histListWidth);
   const showToast = useAppStore((s) => s.showToast);
   const updateRepo = useAppStore((s) => s.updateRepo);
@@ -533,6 +535,17 @@ export default function RepoView({ repo }: { repo: Repo }) {
     [historyCommit?.hash]
   );
 
+  const startLeftResize = (e: React.MouseEvent) => {
+    // Parent is .repo-view; keep at least 420px for the diff pane.
+    const view = e.currentTarget.parentElement;
+    startColResize(e, {
+      min: 260,
+      max: (view?.clientWidth ?? 800) - 420,
+      get: () => leftWidth,
+      set: setLeftWidth,
+    });
+  };
+
   return (
     <div
       className="repo-view"
@@ -724,6 +737,13 @@ export default function RepoView({ repo }: { repo: Repo }) {
           )}
         </div>
       </div>
+
+      {/* Invisible full-height drag handle centred on the divider line. */}
+      <div
+        className="pane-resizer edge-resizer main-edge"
+        title="Drag to resize"
+        onMouseDown={startLeftResize}
+      />
     </div>
   );
 }
