@@ -1442,13 +1442,14 @@ body.resizing-col * {
 .diff-gmid:hover {
   background: color-mix(in srgb, var(--color-accent) 35%, transparent);
 }
-/* Row's pair is ticked — the band glows blue. */
+/* Row's pair is ticked — the band is solid blue. */
 .diff-gmid.on {
-  background: color-mix(in srgb, var(--color-accent) 40%, transparent);
-  box-shadow: 0 0 8px color-mix(in srgb, var(--color-accent) 50%, transparent);
+  background: var(--color-accent);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--color-accent) 55%, transparent);
 }
 .diff-gmid.on:hover {
-  background: color-mix(in srgb, var(--color-accent) 55%, transparent);
+  background: var(--color-accent);
+  filter: brightness(1.15);
 }
 /* Gutter checkbox — a ✓ marks the lines that go into the commit
    (GitHub Desktop style); un-ticked lines are left out. */

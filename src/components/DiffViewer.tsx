@@ -761,26 +761,6 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     return [lo, hi];
   };
 
-  /** Toggle a whole block: all selected -> clear, otherwise select. */
-  const toggleBlock = (side: Side, n: number) => {
-    beginExplicit();
-    const set = side === "add" ? addLines : delLines;
-    const [lo, hi] = blockRange(set, n);
-    const block: number[] = [];
-    for (let x = lo; x <= hi; x++) block.push(x);
-    const up = (prev: Set<number>) => {
-      const all = block.every((x) => prev.has(x));
-      const s = new Set(prev);
-      for (const x of block) {
-        if (all) s.delete(x);
-        else s.add(x);
-      }
-      return s;
-    };
-    if (side === "add") setSelAdd(up);
-    else setSelDel(up);
-  };
-
   const toggleAll = (side: Side) => {
     beginExplicit();
     if (side === "add") {
@@ -957,8 +937,8 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
   const onLeftClick = (e: React.MouseEvent) => {
     const h = hitAt(e.target);
     if (!h || !delLines.has(h.n)) return;
-    if (h.edge) toggleBlock("del", h.n);
-    else toggleSel("del", h.n);
+    // Edge strip and row both toggle just this one line.
+    toggleSel("del", h.n);
   };
   // Added-line selection happens in the center gutter (checkboxes) and via
   // the "+ all" button — the right pane's rows are pure editor inputs.
@@ -968,12 +948,7 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
       setHover(null);
       return;
     }
-    if (h.edge) {
-      const [lo, hi] = blockRange(delLines, h.n);
-      setHoverAt("del", lo, hi);
-    } else {
-      setHoverAt("del", h.n, h.n);
-    }
+    setHoverAt("del", h.n, h.n);
   };
   const onRowsOut = (e: React.MouseEvent) => {
     const to = e.relatedTarget as HTMLElement | null;
