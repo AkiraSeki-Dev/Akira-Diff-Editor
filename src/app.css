@@ -1509,48 +1509,114 @@ body.resizing-col * {
 .diff-row.del .diff-word {
   background: rgba(248, 81, 73, 0.45);
 }
-/* One line of the right pane's editor. Sized to its text via the size
-   attribute (mono font), so a long line stretches the row exactly like
-   the left pane's pre-wrapped text and horizontal scrolling stays in
-   step with the other columns. Sits above the word-mark ghost. */
-.diff-input {
-  position: relative;
-  flex: 0 0 auto;
-  border: none;
-  outline: none;
-  border-radius: 0;
+/* ---------- Right pane editor (CodeMirror 6, working mode) ----------
+   The editor's doc is the new file; every CM line maps 1:1 to an aligned
+   row (spacer bars paint the pure-delete positions), so the pane stays
+   row-locked with the left pane and gutter. All metrics (12px mono,
+   20px rows, 12px left padding + 2ch prefix) match .diff-row / .diff-text
+   exactly — do not change one without the other. */
+.diff-pane.diff-pane-edit.diff-pane-cm {
+  overflow: hidden;
+}
+.diff-cm-host {
+  height: 100%;
+}
+.diff-cm-host .cm-editor {
+  height: 100%;
   background: transparent;
   color: var(--color-text-primary);
+}
+.diff-cm-host .cm-editor.cm-focused {
+  outline: none;
+}
+.diff-cm-host .cm-scroller {
   font-family: var(--font-mono, monospace);
   font-size: 12px;
   line-height: 20px;
-  height: 20px;
+  tab-size: 4;
+  background: transparent;
+}
+.diff-cm-host .cm-content {
   padding: 0;
   caret-color: var(--color-text-primary);
 }
-.diff-input::selection {
-  background: color-mix(in srgb, var(--color-accent) 40%, transparent);
+.diff-cm-host .cm-line {
+  padding: 0 8px 0 12px;
 }
-/* Word-mark ghost behind the input: a transparent copy of the line with
-   the same mono metrics — only the <mark> backgrounds are visible, so
-   the marks paint under the input's text. */
-.diff-edit-cell {
-  position: relative;
-  flex: 0 0 auto;
-}
-.diff-edit-ghost {
-  position: absolute;
-  top: 0;
-  left: 0;
-  height: 20px;
-  white-space: pre;
-  font-family: var(--font-mono, monospace);
-  font-size: 12px;
-  line-height: 20px;
-  color: transparent;
-  pointer-events: none;
+/* The "+ " / "  " row prefix — same mono 2ch as the left pane's
+   .diff-text pre-prefix, so the code columns line up. */
+.diff-cm-host .cm-line::before {
+  content: "  ";
   user-select: none;
-  tab-size: 4;
+}
+.diff-cm-host .cm-line.cm-add {
+  background: rgba(46, 160, 67, 0.16);
+}
+.diff-cm-host .cm-line.cm-add::before {
+  content: "+ ";
+  color: #7ee787;
+}
+/* Hunk-jump flash (mirrors .diff-row.flash). */
+.diff-cm-host .cm-line.cm-flash {
+  box-shadow: inset 0 0 0 2px var(--color-accent);
+}
+/* Word-level mark inside an added line — mirrors .diff-row.add .diff-word. */
+.diff-cm-host .cm-word {
+  border-radius: 2px;
+  background: rgba(46, 160, 67, 0.45);
+}
+/* Spacer bar: 20px empty row where the new side has no line (a pure
+   delete) — mirrors .diff-row.diff-empty. */
+.diff-cm-host .cm-spacer {
+  height: 20px;
+  background: color-mix(in srgb, var(--color-text-tertiary) 10%, transparent);
+}
+/* "\ No newline at end of file" marker — mirrors .diff-note. */
+.diff-cm-host .cm-note {
+  font-size: 10px;
+  color: var(--color-text-tertiary);
+  margin-left: 8px;
+  user-select: none;
+}
+.diff-cm-host .cm-cursor {
+  border-left-color: var(--color-text-primary);
+}
+.diff-cm-host .cm-selectionBackground {
+  background: color-mix(in srgb, var(--color-accent) 25%, transparent) !important;
+}
+.diff-cm-host .cm-content ::selection {
+  background: color-mix(in srgb, var(--color-accent) 35%, transparent);
+}
+.diff-cm-host .cm-activeLine {
+  background: transparent;
+}
+/* Search panel (Ctrl+F) — match the app chrome. */
+.diff-cm-host .cm-panels {
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  border-bottom: 1px solid var(--color-border);
+}
+.diff-cm-host .cm-panel.cm-search {
+  padding: 4px;
+  font-family: var(--font-sans, sans-serif);
+  font-size: 12px;
+}
+.diff-cm-host .cm-panel.cm-search input,
+.diff-cm-host .cm-panel.cm-search button,
+.diff-cm-host .cm-panel.cm-search select {
+  background: var(--color-base);
+  color: var(--color-text-primary);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  font-size: 12px;
+  padding: 2px 6px;
+}
+.diff-cm-host .cm-searchMatch {
+  background: rgba(226, 212, 84, 0.35);
+  outline: 1px solid rgba(226, 212, 84, 0.5);
+}
+.diff-cm-host .cm-searchMatch-selected {
+  background: rgba(226, 212, 84, 0.6);
 }
 
 /* ---------- Image diff (2-up comparison) ---------- */
