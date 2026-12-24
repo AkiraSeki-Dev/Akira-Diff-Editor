@@ -756,9 +756,11 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 50%;
+  /* Left edge of the resizer = right edge of the left pane, so the line
+     lines up exactly with the header box and tab row's right border —
+     one continuous divider from the top of the window to the bottom. */
+  left: 0;
   width: 1px;
-  transform: translateX(-50%);
   background: var(--color-border);
   transition: background 0.12s ease;
 }
