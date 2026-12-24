@@ -70,6 +70,10 @@ export default function Sidebar() {
   const [namedFolders, setNamedFolders] = useState<string[]>(loadFolders);
   // Repo waiting for a new-folder name (context menu → New folder…).
   const [newFolderFor, setNewFolderFor] = useState<Repo | null>(null);
+  // Folder path waiting for a new subfolder name.
+  const [newSubFolderFor, setNewSubFolderFor] = useState<string | null>(
+    null
+  );
   // Right-click on the empty sidebar area.
   const [ctxEmpty, setCtxEmpty] = useState<{ x: number; y: number } | null>(
     null
@@ -82,32 +86,75 @@ export default function Sidebar() {
   } | null>(null);
   const [renameFolder, setRenameFolder] = useState<string | null>(null);
   const [deleteFolder, setDeleteFolder] = useState<string | null>(null);
-  // Repos inside the folder the delete dialog targets.
+  // Repos in the folder the delete dialog targets (incl. subfolders).
   const deleteFolderRepoCount = deleteFolder
-    ? repos.filter((r) => r.category === deleteFolder).length
+    ? repos.filter(
+        (r) =>
+          r.category === deleteFolder ||
+          r.category?.startsWith(deleteFolder + "/")
+      ).length
     : 0;
   const [newFolderOpen, setNewFolderOpen] = useState(false);
 
-  const renameTo = (oldName: string, newName: string) => {
+  // Rename a folder (and re-prefix its subtree + repos).
+  const renameTo = (oldPath: string, newName: string) => {
     const n = newName.trim();
-    if (!n || n === oldName) return;
+    if (!n || n.includes("/") || n === oldPath) return;
+    const parent = oldPath.includes("/")
+      ? oldPath.slice(0, oldPath.lastIndexOf("/"))
+      : "";
+    const newPath = parent ? `${parent}/${n}` : n;
+    const refile = (p: string) =>
+      p === oldPath ? newPath : newPath + p.slice(oldPath.length);
     setNamedFolders((prev) => {
-      const next = prev.map((f) => (f === oldName ? n : f));
+      const next = prev.map((f) =>
+        f === oldPath || f.startsWith(oldPath + "/") ? refile(f) : f
+      );
       saveFolders(next);
       return next;
     });
     for (const r of repos)
-      if (r.category === oldName) updateRepo(r.id, { category: n });
+      if (r.category === oldPath || r.category?.startsWith(oldPath + "/"))
+        updateRepo(r.id, { category: refile(r.category) });
   };
 
-  const deleteNamed = (name: string) => {
+  // Delete a folder and its whole subtree; repos inside get unfiled.
+  const deleteNamed = (path: string) => {
     setNamedFolders((prev) => {
-      const next = prev.filter((f) => f !== name);
+      const next = prev.filter((f) => f !== path && !f.startsWith(path + "/"));
       saveFolders(next);
       return next;
     });
     for (const r of repos)
-      if (r.category === name) updateRepo(r.id, { category: undefined });
+      if (r.category === path || r.category?.startsWith(path + "/"))
+        updateRepo(r.id, { category: undefined });
+  };
+
+  // Nesting via drag: drop folder `path` on folder `target`
+  // ("A" onto "B" → "B/A"), or on the loose area to strip its top
+  // segment (back one level).
+  const moveFolder = (path: string, target: string) => {
+    if (target === path || target.startsWith(path + "/")) return;
+    let newPath: string;
+    if (target === "") {
+      if (!path.includes("/")) return; // already top-level
+      newPath = path.slice(path.indexOf("/") + 1);
+    } else {
+      newPath = `${target}/${path}`;
+    }
+    if (orderedPaths.includes(newPath)) return; // destination exists
+    const refile = (p: string) =>
+      p === path ? newPath : newPath + p.slice(path.length);
+    setNamedFolders((prev) => {
+      const next = prev.map((f) =>
+        f === path || f.startsWith(path + "/") ? refile(f) : f
+      );
+      saveFolders(next);
+      return next;
+    });
+    for (const r of repos)
+      if (r.category === path || r.category?.startsWith(path + "/"))
+        updateRepo(r.id, { category: refile(r.category) });
   };
   // Folder currently under a dragged repo ("" = the loose area).
   const [dropTarget, setDropTarget] = useState<string | null>(null);
@@ -129,16 +176,55 @@ export default function Sidebar() {
     }
   };
 
-  // Slack-style groups: named folders first (in creation order), then any
-  // category only a repo references, then unfiled repos.
-  const groupNames: string[] = [...namedFolders];
-  for (const r of repos)
-    if (r.category && !groupNames.includes(r.category))
-      groupNames.push(r.category);
-  const groups = groupNames.map((name) => ({
-    name,
-    repos: repos.filter((r) => r.category === name),
-  }));
+  // Folders nest: a repo's category is a path ("Arma4" or
+  // "Arma4/EXP/Dev"). The tree is derived from named folders (creation
+  // order) plus any category a repo references.
+  interface FolderNode {
+    name: string;
+    path: string;
+    repos: Repo[];
+    children: FolderNode[];
+  }
+  interface TrieNode {
+    children: Map<string, TrieNode>;
+  }
+  const allPaths = new Set<string>(namedFolders);
+  for (const r of repos) if (r.category) allPaths.add(r.category);
+  const orderedPaths: string[] = [];
+  for (const p of namedFolders)
+    if (!orderedPaths.includes(p)) orderedPaths.push(p);
+  for (const p of allPaths)
+    if (!orderedPaths.includes(p)) orderedPaths.push(p);
+  const pathRank = new Map(orderedPaths.map((p, i) => [p, i]));
+  const trieRoot: TrieNode = { children: new Map() };
+  for (const p of allPaths) {
+    let n = trieRoot;
+    for (const seg of p.split("/")) {
+      let c = n.children.get(seg);
+      if (!c) {
+        c = { children: new Map() };
+        n.children.set(seg, c);
+      }
+      n = c;
+    }
+  }
+  const buildNodes = (node: TrieNode, prefix: string): FolderNode[] =>
+    [...node.children.keys()]
+      .sort((a, b) => {
+        const pa = prefix ? `${prefix}/${a}` : a;
+        const pb = prefix ? `${prefix}/${b}` : b;
+        return (pathRank.get(pa) ?? 0) - (pathRank.get(pb) ?? 0);
+      })
+      .map((name) => {
+        const path = prefix ? `${prefix}/${name}` : name;
+        return {
+          name,
+          path,
+          repos: repos.filter((r) => r.category === path),
+          children: buildNodes(node.children.get(name)!, path),
+        };
+      });
+  const folders = buildNodes(trieRoot, "");
   const loose = repos.filter((r) => !r.category);
 
   // Custom pointer-based drag: HTML5 DnD misbehaves in WebView2
@@ -164,7 +250,9 @@ export default function Sidebar() {
     return null;
   };
 
-  const onRowPointerDown = (e: React.PointerEvent, repo: Repo) => {
+  // Shared by repo rows and folder headers. `id` is the repo id, or
+  // "folder:<path>" when dragging a folder.
+  const startDrag = (e: React.PointerEvent, id: string, label: string) => {
     if (e.button !== 0) return;
     const startX = e.clientX;
     const startY = e.clientY;
@@ -188,8 +276,8 @@ export default function Sidebar() {
         setDropTarget(t);
       }
       setDrag({
-        id: repo.id,
-        label: displayAlias(repo),
+        id,
+        label,
         w: rowWidth,
         sbw: sbWidth,
         x: ev.clientX,
@@ -204,7 +292,11 @@ export default function Sidebar() {
       if (!started) return;
       const t = findDropTarget(ev.clientX, ev.clientY);
       if (t !== null) {
-        updateRepo(repo.id, { category: t === "" ? undefined : t });
+        if (id.startsWith("folder:")) {
+          moveFolder(id.slice("folder:".length), t);
+        } else {
+          updateRepo(id, { category: t === "" ? undefined : t });
+        }
       }
       setTimeout(() => (suppressClick.current = false), 0);
     };
@@ -258,7 +350,7 @@ export default function Sidebar() {
   const renderRepo = (repo: Repo, nested: boolean) => (
     <div
       key={repo.id}
-      onPointerDown={(e) => onRowPointerDown(e, repo)}
+      onPointerDown={(e) => startDrag(e, repo.id, displayAlias(repo))}
       className={`repo-item${nested ? " nested" : ""} ${
         repo.id === activeRepoId ? "active" : ""
       }${drag?.id === repo.id ? " lifting" : ""}`}
@@ -281,6 +373,59 @@ export default function Sidebar() {
       >
         …
       </button>
+    </div>
+  );
+
+  const renderFolder = (node: FolderNode, depth: number) => (
+    <div
+      key={node.path}
+      data-sb-group={node.path}
+      className={`repo-group${
+        dropTarget === node.path ? " dropping" : ""
+      }`}
+    >
+      <div
+        className="repo-group-header"
+        style={{ paddingLeft: 10 + depth * 12 }}
+        title="Collapse / expand · drag onto another folder to nest it inside"
+        onPointerDown={(e) =>
+          startDrag(e, "folder:" + node.path, `≡ ${node.name}`)
+        }
+        onClick={() => {
+          if (!suppressClick.current) toggleGroup(node.path);
+        }}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          setCtxRepo(null);
+          setCtxEmpty(null);
+          setCtxGroup({
+            x: Math.min(e.clientX, window.innerWidth - 190),
+            y: Math.min(e.clientY, window.innerHeight - 140),
+            name: node.path,
+          });
+        }}
+      >
+        <span className="repo-group-icon">≡</span>
+        <span className="repo-group-name">{node.name}</span>
+        <span
+          className={`repo-group-caret${
+            collapsed[node.path] ? " collapsed" : ""
+          }`}
+        >
+          ▾
+        </span>
+      </div>
+      {!collapsed[node.path] && (
+        <>
+          {node.children.map((c) => renderFolder(c, depth + 1))}
+          {node.repos.length > 0
+            ? node.repos.map((repo) => renderRepo(repo, true))
+            : node.children.length === 0 && (
+                <div className="repo-group-empty">Drop a repo here</div>
+              )}
+        </>
+      )}
     </div>
   );
 
@@ -450,50 +595,7 @@ export default function Sidebar() {
             </div>
           ) : (
             <>
-              {groups.map((g) => (
-                <div
-                  key={g.name}
-                  data-sb-group={g.name}
-                  className={`repo-group${
-                    dropTarget === g.name ? " dropping" : ""
-                  }`}
-                >
-                  <div
-                    className="repo-group-header"
-                    title="Collapse / expand · drop a repo here to file it"
-                    onClick={() => toggleGroup(g.name)}
-                    onContextMenu={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      setCtxRepo(null);
-                      setCtxEmpty(null);
-                      setCtxGroup({
-                        x: Math.min(e.clientX, window.innerWidth - 190),
-                        y: Math.min(e.clientY, window.innerHeight - 100),
-                        name: g.name,
-                      });
-                    }}
-                  >
-                    <span className="repo-group-icon">≡</span>
-                    <span className="repo-group-name">{g.name}</span>
-                    <span
-                      className={`repo-group-caret${
-                        collapsed[g.name] ? " collapsed" : ""
-                      }`}
-                    >
-                      ▾
-                    </span>
-                  </div>
-                  {!collapsed[g.name] &&
-                    (g.repos.length > 0
-                      ? g.repos.map((repo) => renderRepo(repo, true))
-                      : (
-                        <div className="repo-group-empty">
-                          Drop a repo here
-                        </div>
-                      ))}
-                </div>
-              ))}
+              {folders.map((f) => renderFolder(f, 0))}
               {loose.map((repo) => renderRepo(repo, false))}
             </>
           )}
@@ -531,21 +633,6 @@ export default function Sidebar() {
             Open in File Explorer
           </button>
           <div className="ctx-menu-sep" />
-          {groups
-            .map((g) => g.name)
-            .filter((n) => n !== ctxRepo.repo.category)
-            .map((n) => (
-              <button
-                key={n}
-                className="ctx-menu-item"
-                onClick={() => {
-                  updateRepo(ctxRepo.repo.id, { category: n });
-                  setCtxRepo(null);
-                }}
-              >
-                Move to {n}
-              </button>
-            ))}
           <button
             className="ctx-menu-item"
             onClick={() => {
@@ -614,6 +701,16 @@ export default function Sidebar() {
           <button
             className="ctx-menu-item"
             onClick={() => {
+              setNewSubFolderFor(ctxGroup.name);
+              setCtxGroup(null);
+            }}
+          >
+            New subfolder…
+          </button>
+          <div className="ctx-menu-sep" />
+          <button
+            className="ctx-menu-item"
+            onClick={() => {
               setDeleteFolder(ctxGroup.name);
               setCtxGroup(null);
             }}
@@ -649,13 +746,40 @@ export default function Sidebar() {
             placeholder: "New name",
             submitLabel: "Rename",
             validate: (v: string) =>
-              v.trim() ? null : "Folder name cannot be empty",
+              v.trim() && !v.includes("/")
+                ? null
+                : "Name cannot be empty or contain “/”",
           }}
           onResolve={(name) => {
             renameTo(renameFolder, name);
             setRenameFolder(null);
           }}
           onClose={() => setRenameFolder(null)}
+        />
+      )}
+
+      {newSubFolderFor && (
+        <PromptDialog
+          title="New subfolder"
+          message={`Create a subfolder inside “${newSubFolderFor}”`}
+          input={{
+            placeholder: "Subfolder name (e.g. EXP)",
+            submitLabel: "Create",
+            validate: (v: string) =>
+              v.trim() && !v.includes("/")
+                ? null
+                : "Name cannot be empty or contain “/”",
+          }}
+          onResolve={(name) => {
+            const p = `${newSubFolderFor}/${name.trim()}`;
+            if (!namedFolders.includes(p)) {
+              const next = [...namedFolders, p];
+              setNamedFolders(next);
+              saveFolders(next);
+            }
+            setNewSubFolderFor(null);
+          }}
+          onClose={() => setNewSubFolderFor(null)}
         />
       )}
 
@@ -683,7 +807,10 @@ export default function Sidebar() {
             setDeleteFolder(null);
             deleteNamed(name);
             if (!deleteLocal) return;
-            const inFolder = repos.filter((r) => r.category === name);
+            const inFolder = repos.filter(
+              (r) =>
+                r.category === name || r.category?.startsWith(name + "/")
+            );
             if (inFolder.length === 0) return;
             void (async () => {
               let failed = 0;
