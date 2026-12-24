@@ -489,19 +489,13 @@
   min-height: 0;
   overflow-y: auto;
 }
-/* Filter bar: filter box + changed-files count. Pinned to the bottom
-   of the pane (`.bottom` flips the divider to the top edge). */
+/* Filter bar right under the Changes/History tabs: filter box +
+   changed-files count in one row. */
 .changes-filter-bar {
   flex-shrink: 0;
-  padding: 8px 10px 7px;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-}
-.changes-filter-bar.bottom {
   padding: 8px 10px;
-  border-top: 1px solid var(--color-border);
-  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+  display: flex;
 }
 .filter-input-row {
   display: flex;
