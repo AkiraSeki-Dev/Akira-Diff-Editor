@@ -27,6 +27,7 @@ export default function CloneDialog() {
   const showToast = useAppStore((s) => s.showToast);
   const setBusy = useAppStore((s) => s.setBusy);
   const setGitProgress = useAppStore((s) => s.setGitProgress);
+  const setCloningName = useAppStore((s) => s.setCloningName);
   const accounts = useAppStore((s) => s.accounts);
   const activeAccountId = useAppStore((s) => s.activeAccountId);
   const account = accounts.find((a) => a.id === activeAccountId);
@@ -206,19 +207,28 @@ export default function CloneDialog() {
     }
     setCloning(true);
     setBusy(`Cloning ${baseName(dest)}…`);
-    // Close the dialog — progress shows in the full-screen overlay.
+    // Close the dialog — the repo appears in the sidebar with a
+    // download icon while the clone runs in the background.
+    setCloningName(baseName(dest));
     setGitProgress({ phase: "clone", line: `Cloning into '${dest}'` });
     setOpen(false);
     try {
       const cloned = await git.clone(cloneUrl, dest);
       const top = await git.open(cloned);
-      addRepo({ id: top, name: baseName(top), path: top, cloneUrl });
+      addRepo({
+        id: top,
+        name: baseName(top),
+        path: top,
+        cloneUrl,
+        isPrivate: tab === "github" ? chosen?.isPrivate : undefined,
+      });
       selectRepo(top);
       showToast(`Cloned ${baseName(top)}`);
     } catch (e) {
       showToast(`Clone failed: ${String(e)}`);
     } finally {
       setGitProgress(null);
+      setCloningName(null);
       setCloning(false);
       setBusy(null);
     }

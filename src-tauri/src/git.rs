@@ -85,26 +85,49 @@ fn run_git_progress(
         buf
     });
 
+    // Git updates progress in place with `\r` (no `\n` until the phase
+    // ends), so line-based reads would freeze the UI mid-transfer —
+    // read raw bytes and emit on every `\r`/`\n` boundary.
     let mut last_line = String::from("git command failed");
-    for chunk in BufReader::new(stderr).split(b'\n') {
-        let chunk = match chunk {
-            Ok(c) => c,
-            Err(_) => break,
-        };
-        for part in chunk.split(|&b| b == b'\r') {
-            let s = String::from_utf8_lossy(part).trim().to_string();
-            if s.is_empty() {
-                continue;
-            }
-            last_line = s.clone();
-            let _ = app.emit(
-                "git-progress",
-                GitProgressEvent {
-                    phase: phase.to_string(),
-                    line: s,
-                },
-            );
+    let mut reader = BufReader::new(stderr);
+    let mut pending = String::new();
+    let mut buf = [0u8; 1024];
+    loop {
+        let n = reader.read(&mut buf).map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
         }
+        pending.push_str(&String::from_utf8_lossy(&buf[..n]));
+        loop {
+            let cut = pending
+                .char_indices()
+                .find(|&(_, c)| c == '\r' || c == '\n')
+                .map(|(i, _)| i);
+            let Some(cut) = cut else { break };
+            let seg: String = pending.drain(..=cut).collect();
+            let t = seg.trim();
+            if !t.is_empty() {
+                last_line = t.to_string();
+                let _ = app.emit(
+                    "git-progress",
+                    GitProgressEvent {
+                        phase: phase.to_string(),
+                        line: t.to_string(),
+                    },
+                );
+            }
+        }
+    }
+    let t = pending.trim();
+    if !t.is_empty() {
+        last_line = t.to_string();
+        let _ = app.emit(
+            "git-progress",
+            GitProgressEvent {
+                phase: phase.to_string(),
+                line: t.to_string(),
+            },
+        );
     }
 
     let status = child.wait().map_err(|e| e.to_string())?;
@@ -441,6 +464,17 @@ pub(crate) async fn repo_open(path: String) -> Result<String, String> {
 fn repo_open_sync(path: String) -> Result<String, String> {
     let out = run_git(Some(&path), &[arg("rev-parse"), arg("--show-toplevel")])?;
     Ok(out.trim().to_string())
+}
+
+/// Origin's URL, or "" when the repo has no origin remote.
+#[tauri::command]
+pub(crate) async fn repo_remote_url(repo: String) -> Result<String, String> {
+    block(move || {
+        Ok(run_git(Some(&repo), &[arg("remote"), arg("get-url"), arg("origin")])?
+            .trim()
+            .to_string())
+    })
+    .await
 }
 
 #[tauri::command]

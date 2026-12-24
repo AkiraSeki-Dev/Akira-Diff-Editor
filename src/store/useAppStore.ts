@@ -19,6 +19,8 @@ export interface Repo {
   path: string;
   /** Version control system; defaults to git for older saved lists. */
   kind?: "git" | "svn";
+  /** True once privacy is known (GitHub API check / clone list). */
+  isPrivate?: boolean;
   cloneUrl?: string;
   aliasPrefix?: string;
   aliasSuffix?: string;
@@ -102,6 +104,8 @@ interface AppState {
   busy: string | null;
   /** Live git progress from the `git-progress` event (clone/pull). */
   gitProgress: { phase: "clone" | "pull"; line: string } | null;
+  /** Name of the repo currently cloning — shown in the sidebar. */
+  cloningName: string | null;
   cloneDialogOpen: boolean;
   aliasDialogRepoId: string | null;
   toast: string | null;
@@ -126,7 +130,15 @@ interface AppState {
   updateRepo: (
     id: string,
     patch: Partial<
-      Pick<Repo, "name" | "kind" | "aliasPrefix" | "aliasSuffix" | "category">
+      Pick<
+        Repo,
+        | "name"
+        | "kind"
+        | "isPrivate"
+        | "aliasPrefix"
+        | "aliasSuffix"
+        | "category"
+      >
     >
   ) => void;
   openAliasDialog: (id: string) => void;
@@ -149,6 +161,7 @@ interface AppState {
   setGitProgress: (
     p: { phase: "clone" | "pull"; line: string } | null
   ) => void;
+  setCloningName: (n: string | null) => void;
   setCloneDialogOpen: (b: boolean) => void;
   showToast: (message: string) => void;
 }
@@ -180,6 +193,7 @@ export const useAppStore = create<AppState>((set) => ({
   loading: false,
   busy: null,
   gitProgress: null,
+  cloningName: null,
   cloneDialogOpen: false,
   aliasDialogRepoId: null,
   toast: null,
@@ -288,6 +302,7 @@ export const useAppStore = create<AppState>((set) => ({
   setLoading: (b) => set({ loading: b }),
   setBusy: (label) => set({ busy: label }),
   setGitProgress: (p) => set({ gitProgress: p }),
+  setCloningName: (n) => set({ cloningName: n }),
   setCloneDialogOpen: (b) => set({ cloneDialogOpen: b }),
 
   showToast: (message) => {

@@ -8,7 +8,6 @@ import RepoView from "./components/RepoView";
 import CloneDialog from "./components/CloneDialog";
 import AliasDialog from "./components/AliasDialog";
 import SettingsDialog from "./components/SettingsDialog";
-import GitProgressOverlay from "./components/GitProgressOverlay";
 import Toast from "./components/Toast";
 
 export default function App() {
@@ -64,7 +63,6 @@ export default function App() {
       <CloneDialog />
       <AliasDialog />
       <SettingsDialog />
-      <GitProgressOverlay />
       <Toast />
     </div>
   );

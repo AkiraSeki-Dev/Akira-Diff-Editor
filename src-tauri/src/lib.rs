@@ -33,6 +33,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             app_info,
             git::repo_open,
+            git::repo_remote_url,
             git::repo_status,
             git::repo_branches,
             git::repo_checkout,

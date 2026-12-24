@@ -58,6 +58,7 @@ export interface CommitFile {
 
 export const git = {
   open: (path: string) => invoke<string>("repo_open", { path }),
+  remoteUrl: (path: string) => invoke<string>("repo_remote_url", { path }),
   status: (repo: string) => invoke<RepoStatus>("repo_status", { repo }),
   branches: (repo: string) => invoke<string[]>("repo_branches", { repo }),
   checkout: (repo: string, branch: string) =>

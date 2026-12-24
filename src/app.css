@@ -1733,67 +1733,37 @@ body.resizing-col * {
   padding: 24px 12px;
   line-height: 1.6;
 }
-/* ---------- Git progress (clone overlay / pull indicator) ---------- */
+/* ---------- Git progress (sidebar clone row / pull indicator) ---------- */
 
-.git-progress-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 200;
+/* Sidebar row for the repo currently cloning. */
+.repo-item.cloning {
+  cursor: default;
+  opacity: 0.9;
+}
+.repo-item.cloning:hover {
+  background: transparent;
+}
+.repo-clone-icon {
   display: flex;
   align-items: center;
-  justify-content: center;
-  background: rgba(0, 0, 0, 0.55);
-}
-.gp-card {
-  width: 480px;
-  max-width: 80vw;
-  text-align: center;
-  color: var(--color-text-primary);
-}
-.gp-title {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  font-size: 18px;
-  font-weight: 500;
-  margin-bottom: 18px;
-}
-.gp-icon {
+  color: var(--color-accent);
   flex: none;
+}
+.repo-clone-pct {
+  margin-left: auto;
+  font-size: 11px;
+  font-family: var(--font-mono, ui-monospace, monospace);
   color: var(--color-text-secondary);
+  flex: none;
 }
-.gp-bar {
-  height: 6px;
-  border-radius: 3px;
-  background: var(--color-surface-raised);
-  overflow: hidden;
-}
-.gp-fill {
-  height: 100%;
-  border-radius: 3px;
-  background: var(--color-accent);
-  transition: width 0.3s ease;
-}
-.gp-fill.gp-indet {
-  width: 30%;
-  animation: gp-sweep 1.2s ease-in-out infinite;
-}
-@keyframes gp-sweep {
-  0% {
-    transform: translateX(-110%);
-  }
-  100% {
-    transform: translateX(440%);
-  }
-}
-.gp-detail {
-  margin-top: 12px;
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+/* Kind icons on repo rows (private lock / SVN mark). */
+.repo-kind-icon {
+  display: flex;
+  align-items: center;
+  color: var(--color-text-tertiary);
+  flex: none;
+  width: 14px;
+  justify-content: center;
 }
 /* Header sync button: spinner + live percent while a pull is running */
 .hb-spin {

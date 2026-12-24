@@ -49,6 +49,15 @@ export default function Sidebar() {
   const sidebarWidth = useAppStore((s) => s.sidebarWidth);
   const setSidebarWidth = useAppStore((s) => s.setSidebarWidth);
   const showToast = useAppStore((s) => s.showToast);
+  const cloningName = useAppStore((s) => s.cloningName);
+  const gitProgress = useAppStore((s) => s.gitProgress);
+  const clonePct =
+    gitProgress?.phase === "clone"
+      ? (() => {
+          const m = gitProgress.line.match(/(\d{1,3})\s*%/);
+          return m ? parseInt(m[1], 10) : null;
+        })()
+      : null;
   const [ctxRepo, setCtxRepo] = useState<{
     x: number;
     y: number;
@@ -199,6 +208,49 @@ export default function Sidebar() {
     window.addEventListener("pointerup", onUp);
   };
 
+  const kindIcon = (repo: Repo) => {
+    if (repo.kind === "svn")
+      return (
+        <span className="repo-kind-icon" title="SVN working copy">
+          <svg
+            width="12"
+            height="12"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden
+          >
+            <path d="M13.6 8a5.6 5.6 0 1 1-1.7-4" />
+            <path d="M13.9 1.2v3.2h-3.2" />
+          </svg>
+        </span>
+      );
+    if (repo.isPrivate)
+      return (
+        <span className="repo-kind-icon" title="Private repository">
+          <svg
+            width="11"
+            height="11"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            aria-hidden
+          >
+            <rect x="3" y="7" width="10" height="7" rx="1.5" />
+            <path
+              d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"
+              strokeLinecap="round"
+            />
+          </svg>
+        </span>
+      );
+    return <span className="repo-kind-icon" />;
+  };
+
   const renderRepo = (repo: Repo, nested: boolean) => (
     <div
       key={repo.id}
@@ -213,6 +265,7 @@ export default function Sidebar() {
       }}
       onContextMenu={(e) => openRepoCtxMenu(e, repo)}
     >
+      {kindIcon(repo)}
       <span className="repo-item-label">{displayAlias(repo)}</span>
       <button
         className="repo-item-more"
@@ -245,6 +298,46 @@ export default function Sidebar() {
       window.removeEventListener("blur", close);
     };
   }, [ctxRepo, ctxEmpty, ctxGroup]);
+
+  // Lazy privacy check for the lock icon: for git repos whose privacy
+  // is unknown, read the origin remote and, if it's a github.com URL,
+  // ask the API once (the result is persisted on the repo).
+  useEffect(() => {
+    const { accounts, activeAccountId } = useAppStore.getState();
+    const account = accounts.find((a) => a.id === activeAccountId);
+    if (!account?.token) return;
+    for (const r of repos) {
+      if (r.kind === "svn" || r.isPrivate !== undefined) continue;
+      void (async () => {
+        try {
+          const url = await git.remoteUrl(r.path);
+          let m =
+            url.match(/^https?:\/\/github\.com\/([^/]+)\/([^/.]+)(?:\.git)?$/) ||
+            url.match(/^git@github\.com:([^/]+)\/([^/.]+)(?:\.git)?$/);
+          if (!m) return;
+          const res = await fetch(
+            `https://api.github.com/repos/${m[1]}/${m[2]}`,
+            {
+              headers: {
+                Authorization: `token ${account.token}`,
+                Accept: "application/vnd.github+json",
+              },
+            }
+          );
+          if (res.status === 404) {
+            // Invisible to the token — treat as private.
+            useAppStore.getState().updateRepo(r.id, { isPrivate: true });
+            return;
+          }
+          if (!res.ok) return;
+          const data = (await res.json()) as { private: boolean };
+          useAppStore.getState().updateRepo(r.id, { isPrivate: data.private });
+        } catch {
+          /* leave unknown — no icon */
+        }
+      })();
+    }
+  }, [repos]);
 
   const openRepoCtxMenu = (e: React.MouseEvent, repo: Repo) => {
     e.preventDefault();
@@ -313,6 +406,40 @@ export default function Sidebar() {
             });
           }}
         >
+          {cloningName && (
+            <div
+              className="repo-item cloning"
+              title={
+                gitProgress?.phase === "clone"
+                  ? gitProgress.line
+                  : "Cloning…"
+              }
+            >
+              <span className="repo-clone-icon">
+                <svg
+                  width="13"
+                  height="13"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden
+                >
+                  <rect x="3" y="4" width="18" height="12" rx="2" />
+                  <path d="M9 20h6" />
+                  <path d="M12 16v4" />
+                  <path d="M12 7v4" />
+                  <path d="M10 9.5 12 11.5 14 9.5" />
+                </svg>
+              </span>
+              <span className="repo-item-label">{cloningName}</span>
+              {clonePct !== null && (
+                <span className="repo-clone-pct">{clonePct}%</span>
+              )}
+            </div>
+          )}
           {repos.length === 0 ? (
             <div className="repo-empty">
               No repositories yet. Open or clone one to get started.
