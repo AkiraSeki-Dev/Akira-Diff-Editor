@@ -124,6 +124,9 @@ export default function RepoView({ repo }: { repo: Repo }) {
   const isSvn = repo.kind === "svn";
 
   const refresh = useCallback(async () => {
+    // SVN status can be slow; if the user switches repos before it returns,
+    // the stale result must not overwrite the new repo's view.
+    const isCurrent = () => useAppStore.getState().activeRepoId === repo.id;
     try {
       let st: RepoStatus;
       try {
@@ -135,6 +138,7 @@ export default function RepoView({ repo }: { repo: Repo }) {
         if (!isSvn && msg.includes("not a git repository")) {
           try {
             const svnSt = await svn.status(repo.path);
+            if (!isCurrent()) return;
             updateRepo(repo.id, { kind: "svn" });
             showToast("This folder is an SVN working copy — saved as SVN");
             st = svnSt;
@@ -145,6 +149,7 @@ export default function RepoView({ repo }: { repo: Repo }) {
           throw e;
         }
       }
+      if (!isCurrent()) return;
       setStatus(st);
       setStatusError(null);
       // Git: track any in-progress merge, and if the remote is ahead,
@@ -153,7 +158,9 @@ export default function RepoView({ repo }: { repo: Repo }) {
         setMerge(null);
         setUpstreamDiff(null);
       } else {
-        setMerge(await git.mergeStatus(repo.path).catch(() => null));
+        const m = await git.mergeStatus(repo.path).catch(() => null);
+        if (!isCurrent()) return;
+        setMerge(m);
         if (st.behind > 0) {
           try {
             setUpstreamDiff(await git.upstreamDiff(repo.path));
@@ -165,6 +172,7 @@ export default function RepoView({ repo }: { repo: Repo }) {
         }
       }
     } catch (e) {
+      if (!isCurrent()) return;
       setStatusError(String(e));
     }
   }, [

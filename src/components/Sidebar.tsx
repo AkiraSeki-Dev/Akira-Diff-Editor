@@ -602,7 +602,7 @@ export default function Sidebar() {
             });
           }}
         >
-          {selected.size > 0 && (
+          {selected.size > 1 && (
             <div className="selection-bar">
               <span className="selection-count">
                 {selected.size} selected
