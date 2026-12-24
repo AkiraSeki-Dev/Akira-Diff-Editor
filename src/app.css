@@ -768,11 +768,10 @@
   bottom: 0;
   left: var(--left-w, 420px);
   width: 1px;
-  /* A touch stronger than the hairline borders so it stays visible
-     against the dark diff pane; z-index keeps pane content from
-     painting over it. */
-  background: color-mix(in srgb, var(--color-border) 55%, #fff);
-  z-index: 10;
+  /* z-index 1: above the panes' normal content, but below the resizer
+     (z-index 5) so its accent highlight can cover this line on hover. */
+  background: var(--color-border);
+  z-index: 1;
   pointer-events: none;
 }
 .repo-body {
@@ -796,8 +795,8 @@
   position: relative;
   z-index: 5;
 }
-/* The divider line itself is .repo-view::before (full height); this only
-   draws the accent highlight while hovering / dragging the resizer. */
+/* Visible hairline at rest (the main one overlaps .repo-view::before at
+   the same x and colour); turns the accent on hover / drag. */
 .pane-resizer::after {
   content: "";
   position: absolute;
@@ -805,7 +804,7 @@
   bottom: 0;
   left: 0;
   width: 1px;
-  background: transparent;
+  background: var(--color-border);
   transition: background 0.12s ease;
 }
 .pane-resizer:hover::after,
