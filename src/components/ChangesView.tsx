@@ -250,12 +250,8 @@ export default function ChangesView({ repo, onRefresh }: Props) {
   };
 
   const commit = async () => {
-    if (!summary.trim()) {
-      showToast("Write a commit message first");
-      return;
-    }
-    if (!isSvn && checkedCount === 0) {
-      showToast("Tick at least one file to commit");
+    if (!summary.trim() || (!isSvn && checkedCount === 0)) {
+      // The button is darkened when it can't fire — no toast.
       return;
     }
     const desc = description.trim();
@@ -346,7 +342,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
           />
           <span className="filter-count">
             <span className="filter-count-check">✓</span>
-            {files.length} changed file{files.length === 1 ? "" : "s"}
+            {checkedCount} selected file{checkedCount === 1 ? "" : "s"}
           </span>
         </div>
       </div>
@@ -430,11 +426,6 @@ export default function ChangesView({ repo, onRefresh }: Props) {
             placeholder="Description (optional)"
           />
           <div className="commit-panel-actions">
-            <span className="commit-hint">
-              {checkedCount === 0
-                ? "Nothing ticked — nothing to commit"
-                : `${checkedCount} of ${files.length} files will be committed`}
-            </span>
             <button
               className="btn btn-primary"
               onClick={commit}
@@ -446,7 +437,9 @@ export default function ChangesView({ repo, onRefresh }: Props) {
                 (autoText === null && summary.trim() === "")
               }
             >
-              {committing ? "Committing…" : "Commit"}
+              {committing
+                ? "Committing…"
+                : `Commit to ${status?.branch ?? "…"}`}
             </button>
           </div>
         </div>

@@ -703,12 +703,21 @@
 }
 .commit-panel-actions {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
 }
-.commit-hint {
-  font-size: 11px;
-  color: var(--color-text-tertiary);
+/* GitHub-Desktop style: one full-width commit bar across the bottom. */
+.commit-panel-actions > .btn {
+  width: 100%;
+  padding: 10px 12px;
+}
+.btn:disabled {
+  cursor: not-allowed;
+}
+/* Darken instead of a toast when the commit can't fire. */
+.btn-primary:disabled,
+.btn-primary:disabled:hover {
+  opacity: 0.45;
+  background: var(--color-accent);
+  border-color: var(--color-accent);
 }
 
 /* ---------- History view ---------- */
