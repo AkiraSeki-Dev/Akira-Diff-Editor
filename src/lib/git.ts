@@ -56,6 +56,12 @@ export interface CommitFile {
   path: string;
 }
 
+export interface TagInfo {
+  name: string;
+  /** Full commit hash the tag points at. */
+  commit: string;
+}
+
 export const git = {
   open: (path: string) => invoke<string>("repo_open", { path }),
   remoteUrl: (path: string) => invoke<string>("repo_remote_url", { path }),
@@ -103,6 +109,14 @@ export const git = {
     invoke<string>("repo_tag_commit", { repo, name, sha }),
   commitTags: (repo: string, sha: string) =>
     invoke<string[]>("repo_commit_tags", { repo, sha }),
+  /** Commit a tag points at ("" when the tag doesn't exist). */
+  tagTarget: (repo: string, name: string) =>
+    invoke<string>("repo_tag_target", { repo, name }),
+  /** Push a single tag to origin. */
+  pushTag: (repo: string, name: string) =>
+    invoke<string>("repo_push_tag", { repo, name }),
+  /** All local tags with the commit each points at. */
+  tags: (repo: string) => invoke<TagInfo[]>("repo_tags", { repo }),
   cherryPick: (repo: string, sha: string) =>
     invoke<string>("repo_cherry_pick", { repo, sha }),
   reorder: (repo: string, sha: string, dir: "up" | "down") =>

@@ -3,9 +3,10 @@ import type { Repo } from "../store/useAppStore";
 import { useAppStore } from "../store/useAppStore";
 import { git } from "../lib/git";
 import { svn } from "../lib/svn";
-import type { Commit } from "../lib/git";
+import type { Commit, TagInfo } from "../lib/git";
 import { startColResize } from "../lib/resize";
 import PromptDialog from "./PromptDialog";
+import ReleaseDialog from "./ReleaseDialog";
 
 interface Props {
   repo: Repo;
@@ -55,6 +56,10 @@ export default function HistoryView({ repo, onRefresh }: Props) {
     unpushed: boolean;
   } | null>(null);
   const [dialog, setDialog] = useState<DialogSpec | null>(null);
+  // Commit being offered as a release target (Publish GitHub release…).
+  const [releaseFor, setReleaseFor] = useState<Commit | null>(null);
+  // All local tags — used for the tag pills on commit rows.
+  const [tags, setTags] = useState<TagInfo[]>([]);
 
   useEffect(() => {
     setCommits(null);
@@ -64,7 +69,13 @@ export default function HistoryView({ repo, onRefresh }: Props) {
     )
       .then(setCommits)
       .catch((e) => showToast(`Could not load history: ${String(e)}`));
+    if (!isSvn) git.tags(repo.path).then(setTags).catch(() => {});
   }, [repo.path, isSvn, showToast]);
+
+  // First tag pointing at each commit (tags arrive newest first).
+  const tagByCommit = new Map<string, string>();
+  for (const t of tags) if (!tagByCommit.has(t.commit)) tagByCommit.set(t.commit, t.name);
+  const tagOf = (hash: string) => tagByCommit.get(hash) ?? null;
 
   // Close the context menus on any click / Escape / blur.
   useEffect(() => {
@@ -112,10 +123,15 @@ export default function HistoryView({ repo, onRefresh }: Props) {
   const ahead = status?.ahead ?? 0;
   const isHead = (c: Commit) => commits?.[0]?.hash === c.hash;
 
-  const reloadCommits = () =>
-    (isSvn ? svn.log(repo.path, 200) : git.log(repo.path, 200))
+  const reloadCommits = () => {
+    const log = (isSvn ? svn.log(repo.path, 200) : git.log(repo.path, 200))
       .then(setCommits)
       .catch(() => {});
+    if (!isSvn) {
+      git.tags(repo.path).then(setTags).catch(() => {});
+    }
+    return log;
+  };
 
   const act = async (label: string, fn: () => Promise<unknown>) => {
     setBusy(label);
@@ -360,7 +376,14 @@ export default function HistoryView({ repo, onRefresh }: Props) {
                 }}
                 onContextMenu={(e) => openCommitCtx(e, c, i)}
               >
-                <span className="history-msg">{c.message}</span>
+                <span className="history-msg">
+                  {c.message}
+                  {tagOf(c.hash) && (
+                    <span className="hist-tag" title={`Tag ${tagOf(c.hash)}`}>
+                      {tagOf(c.hash)}
+                    </span>
+                  )}
+                </span>
                 <span className="history-meta">
                   {isSvn ? (
                     <>
@@ -570,6 +593,16 @@ export default function HistoryView({ repo, onRefresh }: Props) {
             onClick={() => {
               const c = ctx.commit;
               setCtx(null);
+              setReleaseFor(c);
+            }}
+          >
+            Publish GitHub release...
+          </button>
+          <button
+            className="ctx-menu-item"
+            onClick={() => {
+              const c = ctx.commit;
+              setCtx(null);
               doCherryPick(c);
             }}
           >
@@ -695,6 +728,18 @@ export default function HistoryView({ repo, onRefresh }: Props) {
           )}
           onResolve={onDialogResolve}
           onClose={() => setDialog(null)}
+        />
+      )}
+
+      {releaseFor && (
+        <ReleaseDialog
+          repo={repo}
+          commit={releaseFor}
+          onClose={() => setReleaseFor(null)}
+          onDone={() => {
+            reloadCommits();
+            onRefresh();
+          }}
         />
       )}
     </div>

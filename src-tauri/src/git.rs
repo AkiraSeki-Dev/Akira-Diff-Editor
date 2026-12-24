@@ -1303,6 +1303,71 @@ pub(crate) async fn repo_commit_tags(repo: String, sha: String) -> Result<Vec<St
     block(move || repo_commit_tags_sync(repo, sha)).await
 }
 
+/// The commit a tag points at ("" when the tag doesn't exist).
+#[tauri::command]
+pub(crate) async fn repo_tag_target(repo: String, name: String) -> Result<String, String> {
+    block(move || {
+        Ok(run_git(
+            Some(&repo),
+            &[arg("rev-list"), arg("-n"), arg("1"), arg(&format!("refs/tags/{name}"))],
+        )?
+        .trim()
+        .to_string())
+    })
+    .await
+}
+
+/// Push a single tag to origin.
+#[tauri::command]
+pub(crate) async fn repo_push_tag(repo: String, name: String) -> Result<String, String> {
+    block(move || {
+        run_git(Some(&repo), &[arg("push"), arg("origin"), arg(&name)])
+            .map(|o| o.trim().to_string())
+    })
+    .await
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct TagInfo {
+    pub name: String,
+    /// Full commit hash the tag points at.
+    pub commit: String,
+}
+
+/// All local tags with the commit each points at (newest tags first).
+#[tauri::command]
+pub(crate) async fn repo_tags(repo: String) -> Result<Vec<TagInfo>, String> {
+    block(move || repo_tags_sync(repo)).await
+}
+
+fn repo_tags_sync(repo: String) -> Result<Vec<TagInfo>, String> {
+    let out = run_git(
+        Some(&repo),
+        &[
+            arg("for-each-ref"),
+            arg("refs/tags"),
+            arg("--sort=-creatordate"),
+            arg("--format=%(refname:short)%09%(objectname)"),
+        ],
+    )?;
+    let mut tags = Vec::new();
+    for line in out.lines() {
+        let (name, commit) = match line.split_once('\t') {
+            Some((n, c)) => (n.trim(), c.trim()),
+            None => continue,
+        };
+        if name.is_empty() || commit.is_empty() {
+            continue;
+        }
+        tags.push(TagInfo {
+            name: name.to_string(),
+            commit: commit.to_string(),
+        });
+    }
+    Ok(tags)
+}
+
 fn repo_commit_tags_sync(repo: String, sha: String) -> Result<Vec<String>, String> {
     let out = run_git(Some(&repo), &[arg("tag"), arg("--points-at"), arg(&sha)])?;
     Ok(out

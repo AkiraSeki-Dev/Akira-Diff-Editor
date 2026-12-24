@@ -1196,6 +1196,19 @@ body.resizing-col * {
   margin-right: 5px;
   vertical-align: baseline;
 }
+/* Tag pill beside the commit message (blue = a published-ish marker). */
+.hist-tag {
+  display: inline-block;
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  font-weight: 500;
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  color: var(--color-text-info, #4c9aff);
+  background: color-mix(in srgb, var(--color-text-info, #4c9aff) 15%, transparent);
+  vertical-align: 1px;
+}
 
 
 /* ---------- Split diff view ---------- */
@@ -1868,6 +1881,43 @@ body.resizing-col * {
 }
 .prompt-input {
   width: 100%;
+}
+/* ---------- GitHub release dialog ---------- */
+.release-commit {
+  font-size: 12px;
+  color: var(--color-text-tertiary);
+  margin: 4px 0 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.release-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.release-fields .field-label {
+  display: block;
+  margin-bottom: 4px;
+}
+.release-fields .text-input {
+  width: 100%;
+}
+.field-opt {
+  color: var(--color-text-tertiary);
+  font-weight: 400;
+}
+.release-notes {
+  resize: vertical;
+  min-height: 72px;
+  font-family: var(--font-sans);
+  line-height: 1.5;
+}
+.release-warn {
+  font-size: 11px;
+  color: var(--color-text-danger);
+  margin-top: 4px;
 }
 .prompt-choices {
   display: flex;
