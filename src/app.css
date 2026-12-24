@@ -1135,6 +1135,41 @@ body.resizing-col * {
   font-size: 11px;
   color: var(--color-text-tertiary);
 }
+/* SVN revision chip — the number you'd type into an svn command. */
+.hist-rev {
+  display: inline-block;
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+  border-radius: 4px;
+  padding: 1px 6px;
+  margin-right: 5px;
+  vertical-align: baseline;
+}
+/* SVN revision search, under the Revisions header. */
+.hist-search {
+  flex-shrink: 0;
+  width: calc(100% - 20px);
+  margin: 8px 10px 6px;
+  height: 28px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-base);
+  color: var(--color-text-primary);
+  font-size: 12px;
+  font-family: var(--font-sans);
+  padding: 0 9px;
+  outline: none;
+  transition: border-color 0.12s ease;
+}
+.hist-search:focus {
+  border-color: var(--color-accent);
+}
+.hist-search::placeholder {
+  color: var(--color-text-tertiary);
+}
 
 
 /* ---------- Split diff view ---------- */

@@ -185,6 +185,27 @@ fn svn_update_sync(
     Ok(results)
 }
 
+/// Check out a specific revision: `svn update -r <rev>` over the whole
+/// working copy. Returns the working copy's new revision.
+#[tauri::command]
+pub(crate) async fn svn_checkout_rev(
+    repo: String,
+    rev: String,
+) -> Result<String, String> {
+    crate::git::block(move || svn_checkout_rev_sync(repo, rev)).await
+}
+
+fn svn_checkout_rev_sync(repo: String, rev: String) -> Result<String, String> {
+    run_svn(&repo, &[arg("update"), arg("-r"), arg(&rev)])?;
+    // Read the wc revision back rather than parsing update's (locale-
+    // dependent) progress text.
+    let out = run_svn(
+        &repo,
+        &[arg("info"), arg("--show-item"), arg("revision")],
+    )?;
+    Ok(out.trim().to_string())
+}
+
 /// Discard local changes to one file: `svn revert` for versioned
 /// items, a plain file delete for unversioned (?) ones.
 #[tauri::command]

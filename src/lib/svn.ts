@@ -25,6 +25,10 @@ export const svn = {
   /** Update the given top-level folders; "" = whole working copy. */
   update: (repo: string, targets: string[]) =>
     invoke<SvnUpdateResult[]>("svn_update", { repo, targets }),
+  /** Move the whole working copy to a revision (svn update -r).
+      Returns the working copy's new revision. */
+  checkoutRev: (repo: string, rev: string) =>
+    invoke<string>("svn_checkout_rev", { repo, rev }),
   /** Discard local changes (revert, or delete for unversioned). */
   revert: (repo: string, path: string) =>
     invoke<void>("svn_revert", { repo, path }),

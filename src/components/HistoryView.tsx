@@ -39,6 +39,8 @@ export default function HistoryView({ repo, onRefresh }: Props) {
   const histListWidth = useAppStore((s) => s.histListWidth);
   const setHistListWidth = useAppStore((s) => s.setHistListWidth);
   const [commits, setCommits] = useState<Commit[] | null>(null);
+  // SVN: filter the revision list (revision number, message or author).
+  const [histSearch, setHistSearch] = useState("");
   const isSvn = repo.kind === "svn";
   const [ctxFile, setCtxFile] = useState<{
     x: number;
@@ -128,7 +130,6 @@ export default function HistoryView({ repo, onRefresh }: Props) {
   };
 
   const openCommitCtx = (e: React.MouseEvent, c: Commit, idx: number) => {
-    if (isSvn) return;
     e.preventDefault();
     e.stopPropagation();
     setCtxFile(null);
@@ -136,7 +137,7 @@ export default function HistoryView({ repo, onRefresh }: Props) {
       x: Math.min(e.clientX, window.innerWidth - 240),
       y: Math.min(e.clientY, window.innerHeight - 430),
       commit: c,
-      unpushed: idx < ahead,
+      unpushed: !isSvn && idx < ahead,
     });
   };
 
@@ -154,6 +155,17 @@ export default function HistoryView({ repo, onRefresh }: Props) {
       await git.checkoutCommit(repo.path, c.hash);
       showToast(`Detached HEAD at ${c.shortHash}`);
     });
+  // SVN: move the whole working copy to that revision.
+  const doCheckoutRev = (c: Commit) =>
+    act(`Checking out ${c.shortHash}`, async () => {
+      const rev = await svn.checkoutRev(repo.path, c.hash);
+      showToast(`Working copy at r${rev}`);
+    });
+  const copyRev = (c: Commit) =>
+    navigator.clipboard
+      .writeText(c.hash)
+      .then(() => showToast("Revision number copied"))
+      .catch(() => showToast("Could not copy to clipboard"));
   const doReorder = (c: Commit, idx: number) => {
     if (idx >= ahead)
       return showToast(
@@ -281,6 +293,20 @@ export default function HistoryView({ repo, onRefresh }: Props) {
   // Narrowed reorder spec (the union type can't see canUp/canDown).
   const reorderSpec = dialog && dialog.kind === "reorder" ? dialog : null;
 
+  // SVN search: "1234" and "r1234" both find revision 1234; anything
+  // else matches message/author.
+  const q = histSearch.trim().toLowerCase();
+  const revNum = q.replace(/^r/i, "");
+  const visibleCommits =
+    q === ""
+      ? commits
+      : commits.filter(
+          (c) =>
+            `${c.hash} ${c.shortHash} ${c.message} ${c.author}`
+              .toLowerCase()
+              .includes(q) || (revNum !== q && c.hash.includes(revNum))
+        );
+
   const startHistResize = (e: React.MouseEvent) => {
     // Parent is the .history row; keep at least 160px for the file column.
     const row = e.currentTarget.parentElement;
@@ -299,13 +325,25 @@ export default function HistoryView({ repo, onRefresh }: Props) {
         <div className="hist-col-head">
           {isSvn ? "Revisions" : "Commits"}
         </div>
+        {isSvn && (
+          <input
+            className="hist-search"
+            placeholder="Search revisions…"
+            value={histSearch}
+            onChange={(e) => setHistSearch(e.target.value)}
+          />
+        )}
         <div className="history-list">
-          {commits.length === 0 ? (
+          {visibleCommits.length === 0 ? (
             <div className="changes-empty">
-              {isSvn ? "No revisions yet." : "No commits yet."}
+              {commits.length === 0
+                ? isSvn
+                  ? "No revisions yet."
+                  : "No commits yet."
+                : "Nothing matches your search."}
             </div>
           ) : (
-            commits.map((c, i) => (
+            visibleCommits.map((c, i) => (
               <button
                 key={c.hash}
                 className={`history-item ${
@@ -316,7 +354,16 @@ export default function HistoryView({ repo, onRefresh }: Props) {
               >
                 <span className="history-msg">{c.message}</span>
                 <span className="history-meta">
-                  {c.author} · {c.date.slice(0, 10)} · {c.shortHash}
+                  {isSvn ? (
+                    <>
+                      <span className="hist-rev">{c.shortHash}</span>
+                      {c.author} · {c.date.slice(0, 10)}
+                    </>
+                  ) : (
+                    <>
+                      {c.author} · {c.date.slice(0, 10)} · {c.shortHash}
+                    </>
+                  )}
                 </span>
               </button>
             ))
@@ -387,7 +434,35 @@ export default function HistoryView({ repo, onRefresh }: Props) {
         </div>
       )}
 
-      {ctx && (
+      {ctx && isSvn && (
+        <div
+          className="ctx-menu"
+          style={{ top: ctx.y, left: ctx.x }}
+        >
+          <button
+            className="ctx-menu-item"
+            onClick={() => {
+              const c = ctx.commit;
+              setCtx(null);
+              doCheckoutRev(c);
+            }}
+          >
+            Check out {ctx.commit.shortHash}
+          </button>
+          <button
+            className="ctx-menu-item"
+            onClick={() => {
+              const c = ctx.commit;
+              setCtx(null);
+              copyRev(c);
+            }}
+          >
+            Copy revision number
+          </button>
+        </div>
+      )}
+
+      {ctx && !isSvn && (
         <div
           className="ctx-menu"
           style={{ top: ctx.y, left: ctx.x }}

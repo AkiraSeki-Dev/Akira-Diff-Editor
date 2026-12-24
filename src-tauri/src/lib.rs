@@ -84,6 +84,7 @@ pub fn run() {
             svn::svn_save_file,
             svn::svn_wc_folders,
             svn::svn_update,
+            svn::svn_checkout_rev,
             svn::svn_revert,
             svn::svn_log,
             svn::svn_revision_files,
