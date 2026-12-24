@@ -1406,24 +1406,13 @@ body.resizing-col * {
 .diff-gutter-bar .diff-gcell {
   justify-content: center;
 }
-/* Changed rows: a snug filled highlight box around the line number
-   (left box = old line, right box = new line, both = changed pair). */
-.diff-gnum {
-  padding: 1px 5px;
-  border-radius: 3px;
+/* Changed rows: the whole number cell is a clean solid tint block
+   (red = old line, green = new line). Unticked lines go back to plain. */
+.diff-gcell-o.on {
+  background: rgba(248, 81, 73, 0.3);
 }
-.diff-gutter-row.row-del .diff-gcell-o .diff-gnum {
-  background: rgba(248, 81, 73, 0.5);
-  color: #ffa198;
-}
-.diff-gutter-row.row-add .diff-gcell-n .diff-gnum {
-  background: rgba(46, 160, 67, 0.5);
-  color: #7ee787;
-}
-/* Selected — overrides the change tint (like the pane rows). */
-.diff-gcell.sel {
-  background: color-mix(in srgb, var(--color-accent) 30%, transparent);
-  color: var(--color-text-primary);
+.diff-gcell-n.on {
+  background: rgba(46, 160, 67, 0.3);
 }
 /* Gutter hover preview — the block a click would toggle. Brighter than
    .sel so the preview reads as "about to change". */
@@ -1431,7 +1420,7 @@ body.resizing-col * {
   background: color-mix(in srgb, var(--color-accent) 45%, transparent);
   color: var(--color-text-primary);
 }
-.diff-gcell.sel.hov {
+.diff-gcell.on.hov {
   background: color-mix(in srgb, var(--color-accent) 60%, transparent);
 }
 /* Middle column between the number cells — its own clearly divided band

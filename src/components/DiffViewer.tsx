@@ -94,10 +94,10 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
   // Line numbers selected for discard.
   const [selAdd, setSelAdd] = useState<Set<number>>(new Set());
   const [selDel, setSelDel] = useState<Set<number>>(new Set());
-  // Commit line selection (GitHub Desktop style): until the user touches a
-  // checkbox there is no selection (the whole file commits); the first
-  // click starts an empty explicit selection — a click ticks the line it
-  // lands on, and what is ticked is exactly what goes into the commit.
+  // Commit line selection (GitHub Desktop style): every changed line is
+  // ticked by default; the first click makes the selection explicit and
+  // unticks the line it lands on. What is ticked is exactly what goes
+  // into the commit; unticked lines stay on disk.
   const [selMode, setSelMode] = useState(false);
   // Gutter hover preview: the changed block under the cursor (per side).
   const [gHov, setGHov] = useState<{
@@ -711,13 +711,33 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
 
   // ----- line selection / discard -------------------------------------
 
-  const selCount = selAdd.size + selDel.size;
+  // Lines left out of the commit (drives the Discard button).
+  const unTicked =
+    (selMode ? addLines.size - selAdd.size : 0) +
+    (selMode ? delLines.size - selDel.size : 0);
 
-  /** First user interaction makes the selection explicit (starts empty —
-      a click ticks the line it lands on). */
+  /** Ticked state of a changed line — everything is ticked until the
+      selection becomes explicit. */
+  const isTickOn = (side: Side, n: number): boolean =>
+    selMode ? (side === "add" ? selAdd : selDel).has(n) : true;
+
+  /** True when every line of the changed block containing `n` is ticked. */
+  const blockAllOn = (side: Side, n: number): boolean => {
+    if (!selMode) return true;
+    const sel = side === "add" ? selAdd : selDel;
+    const set = side === "add" ? addLines : delLines;
+    const [lo, hi] = blockRange(set, n);
+    for (let x = lo; x <= hi; x++) if (!sel.has(x)) return false;
+    return true;
+  };
+
+  /** First user interaction: make the (default-all-ticked) selection
+      explicit so toggles can un-tick lines. */
   const beginExplicit = () => {
     if (selMode) return;
     setSelMode(true);
+    setSelAdd(new Set(addLines));
+    setSelDel(new Set(delLines));
   };
 
   const toggleSel = (side: Side, n: number) => {
@@ -823,10 +843,12 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
   );
 
   /**
-   * Rebuild the new-side content with the selected added lines removed and
-   * the selected deleted lines restored, walking the diff in order.
+   * Rebuild the new-side content walking the diff in order.
+   * forCommit: keep the ticked added lines, drop the unticked ones, and
+   *   restore the unticked deleted lines (what goes into the commit).
+   * discard:   the inverse — the ticked changes are removed from disk.
    */
-  const rebuild = () => {
+  const rebuild = (forCommit: boolean) => {
     const out: string[] = [];
     for (const l of diffLines) {
       if (l.kind === "hunk" || l.kind === "note") continue;
@@ -842,10 +864,12 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
         );
       } else if (l.kind === "add") {
         const nl = l.newLine;
-        if (nl != null && !selAdd.has(nl)) out.push(newLines[nl - 1] ?? "");
+        if (nl != null && (forCommit ? isTickOn("add", nl) : !isTickOn("add", nl)))
+          out.push(newLines[nl - 1] ?? "");
       } else if (l.kind === "del") {
         const ol = l.oldLine;
-        if (ol != null && selDel.has(ol)) out.push(oldLines[ol - 1] ?? "");
+        if (ol != null && (forCommit ? !isTickOn("del", ol) : isTickOn("del", ol)))
+          out.push(oldLines[ol - 1] ?? "");
       }
     }
     let s = out.join("\n");
@@ -853,20 +877,22 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     return s;
   };
 
+  // Discard the changes that are NOT ticked for the commit.
   const discardSelected = async () => {
-    if (selCount === 0) return;
+    if (unTicked === 0) return;
     if (dirty) {
       showToast("Save or revert your edits first, then discard lines");
       return;
     }
     try {
-      const next = rebuild();
+      const next = rebuild(false);
       await (isSvn
         ? svn.saveFile(repo.path, path, next)
         : git.saveFile(repo.path, path, next));
       showToast(
-        `Discarded ${selCount} line${selCount === 1 ? "" : "s"} in ${path}`
+        `Discarded ${unTicked} line${unTicked === 1 ? "" : "s"} in ${path}`
       );
+      setSelMode(false);
       setSelAdd(new Set());
       setSelDel(new Set());
       onRefresh();
@@ -888,7 +914,7 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
       selAdd.size === addLines.size && selDel.size === delLines.size;
     useAppStore.getState().setLineSel({
       file: path,
-      content: allOn ? null : rebuild(),
+      content: allOn ? null : rebuild(true),
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
@@ -1096,6 +1122,19 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     if (it.t === "gap") return <GutterBar key={it.key} />;
     const oDel = it.o != null && delLines.has(it.o);
     const nAdd = it.n != null && addLines.has(it.n);
+    // The block's tick renders on the first row of the run.
+    const oTick =
+      oDel &&
+      it.o != null &&
+      isTickOn("del", it.o) &&
+      !delLines.has(it.o - 1) &&
+      blockAllOn("del", it.o);
+    const nTick =
+      nAdd &&
+      it.n != null &&
+      isTickOn("add", it.n) &&
+      !addLines.has(it.n - 1) &&
+      blockAllOn("add", it.n);
     return (
       <GutterRow
         key={it.key}
@@ -1103,8 +1142,10 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
         n={it.n}
         oDel={oDel}
         nAdd={nAdd}
-        selO={oDel && it.o != null && selDel.has(it.o)}
-        selN={nAdd && it.n != null && selAdd.has(it.n)}
+        onO={oDel && it.o != null && isTickOn("del", it.o)}
+        onN={nAdd && it.n != null && isTickOn("add", it.n)}
+        tickO={oTick}
+        tickN={nTick}
         selectable={!commit}
         hovO={gHov != null && oDel && it.o != null && gHov.del.has(it.o)}
         hovN={gHov != null && nAdd && it.n != null && gHov.add.has(it.n)}
@@ -1264,7 +1305,7 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
             + all
           </button>
         )}
-        {selCount > 0 && (
+        {unTicked > 0 && (
           <button
             className="btn btn-sm diff-discard-btn"
             onClick={discardSelected}
@@ -1272,10 +1313,10 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
             title={
               dirty
                 ? "Save or revert your edits first"
-                : "Remove the selected added lines and restore the selected deleted lines"
+                : "Remove the changes that aren't ticked for the commit"
             }
           >
-            Discard ({selCount})
+            Discard ({unTicked})
           </button>
         )}
         {dirty && (
@@ -1518,8 +1559,10 @@ const GutterRow = memo(function GutterRow({
   n,
   oDel,
   nAdd,
-  selO,
-  selN,
+  onO,
+  onN,
+  tickO,
+  tickN,
   selectable,
   hovO,
   hovN,
@@ -1528,8 +1571,10 @@ const GutterRow = memo(function GutterRow({
   n: number | null;
   oDel: boolean;
   nAdd: boolean;
-  selO: boolean;
-  selN: boolean;
+  onO: boolean;
+  onN: boolean;
+  tickO: boolean;
+  tickN: boolean;
   selectable: boolean;
   hovO: boolean;
   hovN: boolean;
@@ -1541,22 +1586,22 @@ const GutterRow = memo(function GutterRow({
       }`}
     >
       <span
-        className={`diff-gcell diff-gcell-o${oDel ? " chg-del" : ""}${
-          selO ? " sel" : ""
-        }${hovO ? " hov" : ""}`}
+        className={`diff-gcell diff-gcell-o${onO ? " on" : ""}${
+          hovO ? " hov" : ""
+        }`}
         data-side={o != null && oDel ? "del" : undefined}
         data-line={o != null && oDel ? o : undefined}
       >
         {o != null && (
           <>
             {selectable && oDel && (
-              <span data-cb className={`diff-cb${selO ? " on" : ""}`} />
+              <span data-cb className={`diff-cb${tickO ? " on" : ""}`} />
             )}
-            <span className="diff-gnum">{o}</span>
+            {o}
           </>
         )}
       </span>
-      {/* Middle strip: hover previews both sides, click toggles the pair. */}
+      {/* Middle column: hover previews both sides, click toggles the pair. */}
       <span
         className="diff-gmid"
         data-mid
@@ -1564,18 +1609,18 @@ const GutterRow = memo(function GutterRow({
         data-n={nAdd && n != null ? n : undefined}
       />
       <span
-        className={`diff-gcell diff-gcell-n${nAdd ? " chg-add" : ""}${
-          selN ? " sel" : ""
-        }${hovN ? " hov" : ""}`}
+        className={`diff-gcell diff-gcell-n${onN ? " on" : ""}${
+          hovN ? " hov" : ""
+        }`}
         data-side={n != null && nAdd ? "add" : undefined}
         data-line={n != null && nAdd ? n : undefined}
       >
         {n != null && (
           <>
             {selectable && nAdd && (
-              <span data-cb className={`diff-cb${selN ? " on" : ""}`} />
+              <span data-cb className={`diff-cb${tickN ? " on" : ""}`} />
             )}
-            <span className="diff-gnum">{n}</span>
+            {n}
           </>
         )}
       </span>
