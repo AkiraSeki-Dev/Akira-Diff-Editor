@@ -711,37 +711,34 @@
 .history {
   flex: 1;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   min-height: 0;
 }
-/* Commits / Files changed toggle bar — same slot as the Changes filter. */
-.hist-toggle-bar {
-  flex-shrink: 0;
-  border-bottom: 1px solid var(--color-border);
-  background: var(--color-surface);
-  padding: 0 10px;
-}
-.hist-toggle {
+/* The two columns: commits (or revisions) + changed files, each with a
+   small header label. */
+.history-col {
   display: flex;
-  gap: 2px;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
 }
-.hist-toggle button {
-  border: none;
-  background: transparent;
-  color: var(--color-text-secondary);
-  font-size: 12px;
-  font-family: var(--font-sans);
-  padding: 9px 12px 8px;
-  cursor: pointer;
-  border-bottom: 2px solid transparent;
-  transition: color 0.12s ease, border-color 0.12s ease;
+.history-commits-col {
+  width: var(--hist-list-w, 260px);
+  flex-shrink: 0;
 }
-.hist-toggle button:hover {
-  color: var(--color-text-primary);
+.history-files-col {
+  flex: 1;
 }
-.hist-toggle button.active {
-  color: var(--color-text-primary);
-  border-bottom-color: var(--color-accent);
+.hist-col-head {
+  flex-shrink: 0;
+  padding: 8px 12px 7px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-tertiary);
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
 }
 .history-empty {
   margin: auto;

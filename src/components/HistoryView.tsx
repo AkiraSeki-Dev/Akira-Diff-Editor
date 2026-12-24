@@ -4,6 +4,7 @@ import { useAppStore } from "../store/useAppStore";
 import { git } from "../lib/git";
 import { svn } from "../lib/svn";
 import type { Commit } from "../lib/git";
+import { startColResize } from "../lib/resize";
 import PromptDialog from "./PromptDialog";
 
 interface Props {
@@ -35,10 +36,9 @@ export default function HistoryView({ repo, onRefresh }: Props) {
   const setHistoryFiles = useAppStore((s) => s.setHistoryFiles);
   const historyFile = useAppStore((s) => s.historyFile);
   const setHistoryFile = useAppStore((s) => s.setHistoryFile);
+  const histListWidth = useAppStore((s) => s.histListWidth);
+  const setHistListWidth = useAppStore((s) => s.setHistListWidth);
   const [commits, setCommits] = useState<Commit[] | null>(null);
-  // Which column the toggle bar shows: the commit list, or the changed
-  // files of the selected commit (GitHub's "Commits" / "Files changed").
-  const [histPane, setHistPane] = useState<"commits" | "files">("commits");
   const isSvn = repo.kind === "svn";
   const [ctxFile, setCtxFile] = useState<{
     x: number;
@@ -56,7 +56,6 @@ export default function HistoryView({ repo, onRefresh }: Props) {
 
   useEffect(() => {
     setCommits(null);
-    setHistPane("commits");
     (isSvn
       ? svn.log(repo.path, 200)
       : git.log(repo.path, 200)
@@ -282,31 +281,32 @@ export default function HistoryView({ repo, onRefresh }: Props) {
   // Narrowed reorder spec (the union type can't see canUp/canDown).
   const reorderSpec = dialog && dialog.kind === "reorder" ? dialog : null;
 
-  return (
-    <div className="history">
-      {/* Toggle where the Changes filter bar sits: the commit list vs the
-          selected commit's changed files (GitHub's "Files changed"). */}
-      <div className="hist-toggle-bar">
-        <div className="hist-toggle">
-          <button
-            className={histPane === "commits" ? "active" : ""}
-            onClick={() => setHistPane("commits")}
-          >
-            Commits
-          </button>
-          <button
-            className={histPane === "files" ? "active" : ""}
-            onClick={() => setHistPane("files")}
-          >
-            Files changed
-          </button>
-        </div>
-      </div>
+  const startHistResize = (e: React.MouseEvent) => {
+    // Parent is the .history row; keep at least 160px for the file column.
+    const row = e.currentTarget.parentElement;
+    startColResize(e, {
+      min: 120,
+      max: (row?.clientWidth ?? 400) - 160,
+      get: () => histListWidth,
+      set: setHistListWidth,
+    });
+  };
 
-      {histPane === "commits" ? (
+  return (
+    <div
+      className="history"
+      style={{ "--hist-list-w": `${histListWidth}px` } as React.CSSProperties}
+    >
+      {/* Commits / Revisions column */}
+      <div className="history-col history-commits-col">
+        <div className="hist-col-head">
+          {isSvn ? "Revisions" : "Commits"}
+        </div>
         <div className="history-list">
           {commits.length === 0 ? (
-            <div className="changes-empty">No commits yet.</div>
+            <div className="changes-empty">
+              {isSvn ? "No revisions yet." : "No commits yet."}
+            </div>
           ) : (
             commits.map((c, i) => (
               <button
@@ -314,10 +314,7 @@ export default function HistoryView({ repo, onRefresh }: Props) {
                 className={`history-item ${
                   historyCommit?.hash === c.hash ? "selected" : ""
                 }`}
-                onClick={() => {
-                  setHistoryCommit(c);
-                  setHistPane("files");
-                }}
+                onClick={() => setHistoryCommit(c)}
                 onContextMenu={(e) => openCommitCtx(e, c, i)}
               >
                 <span className="history-msg">{c.message}</span>
@@ -328,16 +325,24 @@ export default function HistoryView({ repo, onRefresh }: Props) {
             ))
           )}
         </div>
-      ) : (
+      </div>
+
+      <div
+        className="pane-resizer"
+        title="Drag to resize"
+        onMouseDown={startHistResize}
+      />
+
+      {/* Changed files of the selected commit */}
+      <div className="history-col history-files-col">
+        <div className="hist-col-head">Files changed</div>
         <div className="history-files">
           {!historyCommit ? (
             <div className="changes-empty">
-              Select a commit to see its files.
+              Select a {isSvn ? "revision" : "commit"} to see its files.
             </div>
           ) : (historyFiles ?? []).length === 0 ? (
-            <div className="changes-empty">
-              No files changed in this commit.
-            </div>
+            <div className="changes-empty">No files changed.</div>
           ) : (
             (historyFiles ?? []).map((f) => (
               <button
@@ -356,7 +361,7 @@ export default function HistoryView({ repo, onRefresh }: Props) {
             ))
           )}
         </div>
-      )}
+      </div>
 
       {ctxFile && (
         <div
