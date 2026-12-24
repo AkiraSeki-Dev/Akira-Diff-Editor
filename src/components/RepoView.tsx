@@ -561,13 +561,15 @@ export default function RepoView({ repo }: { repo: Repo }) {
       <div className="repo-header">
         {isSvn ? (
           <div className="repo-header-left">
-            <button className="header-btn" disabled title="SVN working copy">
-              <span className="hb-icon">S</span>
-              <span className="hb-text">
-                <span className="hb-weak">SVN working copy</span>
-                <span className="hb-strong">{status?.branch ?? "…"}</span>
-              </span>
-            </button>
+            <div className="header-cell">
+              <button className="header-btn" disabled title="SVN working copy">
+                <span className="hb-icon">S</span>
+                <span className="hb-text">
+                  <span className="hb-weak">SVN working copy</span>
+                  <span className="hb-strong">{status?.branch ?? "…"}</span>
+                </span>
+              </button>
+            </div>
             <span className="header-divider" />
             <div className="branch-menu" ref={svnMenuRef}>
               <button
