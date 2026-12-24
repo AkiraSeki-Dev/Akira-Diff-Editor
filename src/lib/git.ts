@@ -80,6 +80,9 @@ export const git = {
     invoke<string>("repo_branch_create", { repo, name }),
   diffFile: (repo: string, path: string, staged: boolean, newFile: boolean) =>
     invoke<DiffLine[]>("repo_diff_file", { repo, path, staged, newFile }),
+  /** Diff two arbitrary texts with git's engine (editor re-diff). */
+  diffTexts: (oldText: string, newText: string) =>
+    invoke<DiffLine[]>("diff_texts", { oldText, newText }),
   stage: (repo: string, path: string) =>
     invoke<void>("repo_stage", { repo, path }),
   /** Stage an exact file content (partial line-level commit). */

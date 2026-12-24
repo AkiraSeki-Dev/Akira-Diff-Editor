@@ -40,6 +40,7 @@ pub fn run() {
             git::repo_checkout,
             git::repo_branch_create,
             git::repo_diff_file,
+            git::diff_texts,
             git::repo_stage,
             git::repo_stage_content,
             git::repo_unstage,

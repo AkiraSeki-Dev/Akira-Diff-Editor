@@ -1026,6 +1026,58 @@ fn repo_stage_content_sync(
     Ok(())
 }
 
+/// Diff two arbitrary texts with git's own engine. The in-app re-diff (after
+/// the user edits the right pane) uses this instead of its own LCS, which
+/// breaks ties differently than git and renders the same change with a
+/// different alignment than the load-time diff.
+#[tauri::command]
+pub(crate) async fn diff_texts(
+    old_text: String,
+    new_text: String,
+) -> Result<Vec<DiffLine>, String> {
+    block(move || diff_texts_sync(old_text, new_text)).await
+}
+
+fn diff_texts_sync(old_text: String, new_text: String) -> Result<Vec<DiffLine>, String> {
+    if old_text == new_text {
+        return Ok(Vec::new());
+    }
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let id = format!(
+        "akira-diff-{}-{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    );
+    let dir = std::env::temp_dir();
+    let a = dir.join(format!("{id}-old.txt"));
+    let b = dir.join(format!("{id}-new.txt"));
+    std::fs::write(&a, old_text.as_bytes()).map_err(|e| e.to_string())?;
+    std::fs::write(&b, new_text.as_bytes()).map_err(|e| e.to_string())?;
+    // `--no-index` exits 1 when the files differ — that is the success case.
+    let out = Command::new("git")
+        .args(["diff", "--no-index", "--no-color", "--unified=3"])
+        .arg(&a)
+        .arg(&b)
+        .output()
+        .map_err(|e| format!("failed to run git: {e}"))?;
+    let _ = std::fs::remove_file(&a);
+    let _ = std::fs::remove_file(&b);
+    match out.status.code() {
+        Some(0) | Some(1) => {}
+        _ => {
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            return Err(stderr
+                .trim()
+                .lines()
+                .next()
+                .unwrap_or("git diff failed")
+                .to_string());
+        }
+    }
+    let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+    Ok(parse_unified_diff(&stdout))
+}
+
 #[tauri::command]
 pub(crate) async fn repo_unstage(repo: String, path: String) -> Result<(), String> {
     block(move || repo_unstage_sync(repo, path)).await

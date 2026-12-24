@@ -811,8 +811,23 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
   // aligned model is built from the diff's line numbers, so the diff must
   // be recomputed in-app whenever the user's edit could move lines — the
   // load-time diff goes stale the moment a line is added or removed.
-  const applyRediff = (text: string) => {
-    const dl = textDiff(oldText, text);
+  // Git repos re-diff through git itself (diff --no-index) so the alignment
+  // matches the load-time diff; the in-app LCS breaks ties differently.
+  // SVN (and any git failure) falls back to the in-app diff.
+  const applyRediff = async (text: string) => {
+    const seq = ++rediffSeq.current;
+    const gen = genRef.current;
+    let dl: ReturnType<typeof textDiff>;
+    if (isSvn) {
+      dl = textDiff(oldText, text);
+    } else {
+      try {
+        dl = await git.diffTexts(oldText, text);
+      } catch {
+        dl = textDiff(oldText, text);
+      }
+    }
+    if (seq !== rediffSeq.current || genRef.current !== gen) return;
     const adds = new Set<number>();
     const dels = new Set<number>();
     for (const l of dl) {
@@ -823,6 +838,7 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     setAddLines(adds);
     setDelLines(dels);
   };
+  const rediffSeq = useRef(0);
   const rediffTimer = useRef<number | null>(null);
   const onEditorDoc = (t: string) => {
     const countChanged = t.split("\n").length !== newText.split("\n").length;
