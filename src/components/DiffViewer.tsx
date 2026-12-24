@@ -1118,20 +1118,20 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     const t = e.target as HTMLElement;
     const mid = t.closest<HTMLElement>("[data-mid]");
     if (mid) {
-      // Middle strip: toggle both sides of the row (a changed pair).
+      // Middle column: toggle both sides of this row (a changed pair).
       const o = Number(mid.getAttribute("data-o"));
       const n = Number(mid.getAttribute("data-n"));
-      if (o && delLines.has(o)) toggleBlock("del", o);
-      if (n && addLines.has(n)) toggleBlock("add", n);
+      if (o && delLines.has(o)) toggleSel("del", o);
+      if (n && addLines.has(n)) toggleSel("add", n);
       return;
     }
+    // Number box: just this one line.
     const cell = t.closest<HTMLElement>("[data-side]");
     if (!cell) return;
     const side = cell.getAttribute("data-side") as Side;
     const line = Number(cell.getAttribute("data-line"));
     if (!line) return;
-    if (side === "del") toggleBlockSafe("del", line, e);
-    else toggleBlockSafe("add", line, e);
+    toggleSel(side, line);
   };
   // Gutter hover: the left half previews the old-side changed block, the
   // right half the new-side block, the thin middle strip both — the same
@@ -1183,13 +1183,6 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     const to = e.relatedTarget as HTMLElement | null;
     if (!to || !to.closest(".diff-gutter")) setGHovAt(null, null);
   };
-  // Checkbox area = single line; the number area = whole block (like the
-  // pane edge strips).
-  const toggleBlockSafe = (side: Side, line: number, e: React.MouseEvent) => {
-    if ((e.target as HTMLElement).closest("[data-cb]")) toggleSel(side, line);
-    else toggleBlock(side, line);
-  };
-
   return (
     <div className="diff-view" onKeyDown={onRootKeyDown}>
       <div className="diff-view-header">

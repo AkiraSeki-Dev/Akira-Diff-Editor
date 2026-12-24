@@ -1434,12 +1434,19 @@ body.resizing-col * {
 .diff-gcell.sel.hov {
   background: color-mix(in srgb, var(--color-accent) 60%, transparent);
 }
-/* Middle strip between the number cells: hover previews both sides,
-   click toggles the changed pair. */
+/* Middle column between the number cells — its own clearly divided band
+   (GitHub Desktop style): hover previews both sides, click toggles both
+   sides of the row at once. */
 .diff-gmid {
-  width: 8px;
+  width: 12px;
   flex-shrink: 0;
   cursor: pointer;
+  background: color-mix(in srgb, var(--color-text-tertiary) 8%, transparent);
+  border-left: 1px solid var(--color-border);
+  border-right: 1px solid var(--color-border);
+}
+.diff-gmid:hover {
+  background: color-mix(in srgb, var(--color-accent) 35%, transparent);
 }
 /* Gutter checkbox — a ✓ marks the lines that go into the commit
    (GitHub Desktop style); un-ticked lines are left out. */
