@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Repo as RepoT } from "../store/useAppStore";
 import { useAppStore } from "../store/useAppStore";
 import { git } from "../lib/git";
@@ -8,6 +8,20 @@ import { svn } from "../lib/svn";
 interface Props {
   repo: RepoT;
   onRefresh: () => void;
+}
+
+/** "old => new" renames commit under the new name; show just the filename. */
+function baseName(p: string): string {
+  const target = p.includes(" => ") ? p.split(" => ")[1] : p;
+  return target.split("/").pop() ?? target;
+}
+
+function verbFor(f: ChangedFile): string {
+  const s = f.indexStatus + f.worktreeStatus;
+  if (s.includes("?") || s.includes("A")) return "Create";
+  if (s.includes("R")) return "Rename";
+  if (s.includes("D")) return "Delete";
+  return "Update";
 }
 
 /**
@@ -108,37 +122,23 @@ export default function ChangesView({ repo, onRefresh }: Props) {
   const checkedFiles = files.filter((f) => !excluded.has(f.path));
   const checkedCount = checkedFiles.length;
 
-  // Prefilled summary, from what the commit will actually contain:
-  // "Create notes.ts", "Update config.json", "Update 3 files"…
-  const suggestion = useMemo(() => {
-    if (checkedFiles.length === 0) return "";
-    const base = (p: string) => {
-      // Renames arrive as "old => new" — commit messages use the new name.
-      const target = p.includes(" => ") ? p.split(" => ")[1] : p;
-      return target.split("/").pop() ?? target;
-    };
-    const verbFor = (f: ChangedFile) => {
-      const s = f.indexStatus + f.worktreeStatus;
-      if (s.includes("?") || s.includes("A")) return "Create";
-      if (s.includes("R")) return "Rename";
-      if (s.includes("D")) return "Delete";
-      return "Update";
-    };
-    if (checkedFiles.length === 1)
-      return `${verbFor(checkedFiles[0])} ${base(checkedFiles[0].path)}`;
-    const verbs = new Set(checkedFiles.map(verbFor));
-    const verb = verbs.size === 1 ? [...verbs][0] : "Update";
-    return `${verb} ${checkedFiles.length} files`;
-  }, [checkedFiles]);
-
-  // Fill the summary when it's empty; never overwrite what the user typed.
-  const checkedKey = checkedFiles.map((f) => f.path).join("\u0000");
+  // One file checked: the summary is locked to the auto text
+  // ("Create x.js", "Update y.ts"…) and updates with the selection.
+  // Several files: the field is free for the user to write.
+  const singleFile = checkedFiles.length === 1 ? checkedFiles[0] : null;
+  const autoText = singleFile
+    ? `${verbFor(singleFile)} ${baseName(singleFile.path)}`
+    : null;
+  const lastAuto = useRef<string | null>(null);
   useEffect(() => {
-    if (suggestion)
-      setSummary((s) => (s.trim() === "" ? suggestion : s));
-    // Re-run only when the checked file set changes, not per keystroke.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [checkedKey, suggestion]);
+    if (autoText) {
+      setSummary(autoText);
+    } else {
+      // Left single-file mode: clear the prefill, keep anything typed.
+      setSummary((s) => (s === lastAuto.current ? "" : s));
+    }
+    lastAuto.current = autoText;
+  }, [autoText]);
 
   const act = async (label: string, fn: () => Promise<unknown>) => {
     setBusy(label);
@@ -416,7 +416,8 @@ export default function ChangesView({ repo, onRefresh }: Props) {
             value={summary}
             onChange={(e) => setSummary(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && commit()}
-            placeholder={`Summary (required) — commit ${checkedCount} file${checkedCount === 1 ? "" : "s"}`}
+            disabled={autoText !== null}
+            placeholder="Summary (required)"
           />
           <textarea
             className="commit-message"

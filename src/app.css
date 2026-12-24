@@ -685,6 +685,11 @@
 .commit-summary {
   flex-shrink: 0;
 }
+/* Locked single-file summary — mirrors the selection, not user text. */
+.commit-summary:disabled {
+  color: var(--color-text-tertiary);
+  cursor: default;
+}
 .commit-message {
   resize: none;
 }
