@@ -205,7 +205,14 @@ export default function RepoView({ repo }: { repo: Repo }) {
   const openBranchMenu = async () => {
     if (!branchMenuOpen) {
       try {
-        setBranches(await git.branches(repo.path));
+        // Tolerate the old flat-string response while a dev build's Rust
+        // side is still catching up after a rebuild.
+        const list = await git.branches(repo.path);
+        setBranches(
+          Array.isArray(list)
+            ? { local: list, remote: [] }
+            : { local: list.local, remote: list.remote }
+        );
       } catch (e) {
         showToast(`Could not list branches: ${String(e)}`);
       }
