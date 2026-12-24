@@ -7,6 +7,7 @@ import Welcome from "./components/Welcome";
 import RepoView from "./components/RepoView";
 import CloneDialog from "./components/CloneDialog";
 import AliasDialog from "./components/AliasDialog";
+import BulkAliasDialog from "./components/BulkAliasDialog";
 import SettingsDialog from "./components/SettingsDialog";
 import Toast from "./components/Toast";
 
@@ -62,6 +63,7 @@ export default function App() {
       </div>
       <CloneDialog />
       <AliasDialog />
+      <BulkAliasDialog />
       <SettingsDialog />
       <Toast />
     </div>

@@ -239,6 +239,17 @@ export default function Sidebar() {
     y: number;
   } | null>(null);
   const suppressClick = useRef(false);
+  // Shift-click multi-selection of repo rows.
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const openBulkAliasDialog = useAppStore((s) => s.openBulkAliasDialog);
+
+  useEffect(() => {
+    if (selected.size === 0) return;
+    const onKey = (e: KeyboardEvent) =>
+      e.key === "Escape" && setSelected(new Set());
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selected.size]);
 
   const findDropTarget = (x: number, y: number): string | null => {
     // "" = the loose area, null = outside the sidebar (cancel).
@@ -353,10 +364,23 @@ export default function Sidebar() {
       onPointerDown={(e) => startDrag(e, repo.id, displayAlias(repo))}
       className={`repo-item${nested ? " nested" : ""} ${
         repo.id === activeRepoId ? "active" : ""
-      }${drag?.id === repo.id ? " lifting" : ""}`}
-      title="Click to open · drag onto a folder to file it"
-      onClick={() => {
+      }${selected.has(repo.id) ? " selected" : ""}${
+        drag?.id === repo.id ? " lifting" : ""
+      }`}
+      title="Click to open · shift-click to multi-select · drag to file"
+      onClick={(e) => {
         if (suppressClick.current) return;
+        if (e.shiftKey) {
+          e.preventDefault();
+          setSelected((prev) => {
+            const next = new Set(prev);
+            if (next.has(repo.id)) next.delete(repo.id);
+            else next.add(repo.id);
+            return next;
+          });
+          return;
+        }
+        setSelected(new Set());
         selectRepo(repo.id);
       }}
       onContextMenu={(e) => openRepoCtxMenu(e, repo)}
@@ -555,6 +579,26 @@ export default function Sidebar() {
             });
           }}
         >
+          {selected.size > 0 && (
+            <div className="selection-bar">
+              <span className="selection-count">
+                {selected.size} selected
+              </span>
+              <button
+                className="selection-action"
+                onClick={() => openBulkAliasDialog([...selected])}
+              >
+                Prefix/suffix…
+              </button>
+              <button
+                className="selection-clear"
+                title="Clear selection (Esc)"
+                onClick={() => setSelected(new Set())}
+              >
+                ×
+              </button>
+            </div>
+          )}
           {cloningName && (
             <div
               className="repo-item cloning"

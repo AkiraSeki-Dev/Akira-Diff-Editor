@@ -108,6 +108,8 @@ interface AppState {
   cloningName: string | null;
   cloneDialogOpen: boolean;
   aliasDialogRepoId: string | null;
+  /** Repo ids targeted by the bulk prefix/suffix dialog (multi-select). */
+  aliasBulkIds: string[] | null;
   toast: string | null;
 
   accounts: Account[];
@@ -143,6 +145,8 @@ interface AppState {
   ) => void;
   openAliasDialog: (id: string) => void;
   closeAliasDialog: () => void;
+  openBulkAliasDialog: (ids: string[]) => void;
+  closeBulkAliasDialog: () => void;
   setTab: (tab: Tab) => void;
   setSidebarWidth: (w: number) => void;
   setLeftWidth: (w: number) => void;
@@ -196,6 +200,7 @@ export const useAppStore = create<AppState>((set) => ({
   cloningName: null,
   cloneDialogOpen: false,
   aliasDialogRepoId: null,
+  aliasBulkIds: null,
   toast: null,
 
   accounts: loadJson<Account[]>(LS_ACCOUNTS, []),
@@ -285,6 +290,8 @@ export const useAppStore = create<AppState>((set) => ({
     }),
   openAliasDialog: (id) => set({ aliasDialogRepoId: id }),
   closeAliasDialog: () => set({ aliasDialogRepoId: null }),
+  openBulkAliasDialog: (ids) => set({ aliasBulkIds: ids }),
+  closeBulkAliasDialog: () => set({ aliasBulkIds: null }),
   setTab: (tab) => set({ activeTab: tab }),
   setSidebarWidth: (w) => set({ sidebarWidth: w }),
   setLeftWidth: (w) => set({ leftWidth: w }),
