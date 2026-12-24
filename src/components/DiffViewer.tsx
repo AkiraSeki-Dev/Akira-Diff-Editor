@@ -95,6 +95,9 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
   const rightRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
   const ghostRef = useRef<HTMLDivElement>(null);
+  // Center gutter (line numbers + checkboxes). 1:1 with the left pane's
+  // rows, so it is always a plain pixel copy of the left scroll offset.
+  const gutterRef = useRef<HTMLDivElement>(null);
   const syncing = useRef(false);
 
   const isImage = isImagePath(path);
@@ -202,9 +205,29 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
   // `g` marks rows synthesized from the inter-hunk gaps (vs. context lines
   // inside a hunk) — only pure gap runs are collapsible, so the few context
   // lines around each change stay visible in focus mode.
-  type AlnRow = { o: number | null; n: number | null; g?: boolean };
+  //
+  // A row with BOTH o and n is either unchanged context or a changed pair
+  // (old line k shown opposite new line m on the same row, GitHub Desktop
+  // style). Runs of dels/adds are paired by word similarity (matchRuns —
+  // the same pairing the word highlighting uses); unpaired lines keep a
+  // null on the other side.
+  type AlnRow = {
+    o: number | null;
+    n: number | null;
+    g?: boolean;
+    /** "\ No newline at end of file" marker attached to this row. */
+    note?: string;
+    noteSide?: "l" | "r" | "b";
+  };
   type ViewItem =
-    | { t: "row"; o: number | null; n: number | null; key: string }
+    | {
+        t: "row";
+        o: number | null;
+        n: number | null;
+        note?: string;
+        noteSide?: "l" | "r" | "b";
+        key: string;
+      }
     | {
         t: "gap";
         idx: number;
@@ -249,28 +272,99 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
       o += oc;
       n += nc;
     };
+    // Buffered del/add lines of the current change run, paired when it ends.
+    let delRun: number[] = [];
+    let addRun: number[] = [];
+    let pendingNote: { text: string; side: "l" | "r" | "b" } | null = null;
+    const flush = () => {
+      if (pendingNote) {
+        if (delRun.length === 0 && addRun.length === 0 && out.length > 0) {
+          // Note after an unchanged line — both sides lack the newline.
+          const last = out[out.length - 1];
+          if (!last.note) {
+            last.note = pendingNote.text;
+            last.noteSide = "b";
+          }
+          pendingNote = null;
+        }
+        // Otherwise the note is attached inside the pair emission below.
+      }
+      if (delRun.length === 0 && addRun.length === 0) return;
+      const pairs = matchRuns(delRun, addRun, oldLines, newLines);
+      const dToA = new Map(pairs);
+      const usedAdds = new Set(pairs.map((p) => p[1]));
+      const rows: AlnRow[] = [];
+      for (const d of delRun) {
+        const a = dToA.get(d);
+        rows.push(a !== undefined ? { o: d, n: a } : { o: d, n: null });
+      }
+      // Unpaired adds, slotted in by new-line position so the right side
+      // stays in file order next to its neighbours.
+      for (const a of addRun) {
+        if (usedAdds.has(a)) continue;
+        let idx = 0;
+        for (const r of rows) if (r.n != null && r.n < a) idx++;
+        rows.splice(idx, 0, { o: null, n: a });
+      }
+      if (pendingNote) {
+        if (pendingNote.side === "l" && delRun.length > 0) {
+          const r = rows.find((x) => x.o === delRun[delRun.length - 1]);
+          if (r && !r.note) {
+            r.note = pendingNote.text;
+            r.noteSide = "l";
+          }
+        } else if (pendingNote.side === "r" && addRun.length > 0) {
+          const a = addRun[addRun.length - 1];
+          const r =
+            rows.find((x) => x.n === a && x.o === null) ??
+            rows.find((x) => x.n === a);
+          if (r && !r.note) {
+            r.note = pendingNote.text;
+            r.noteSide = "r";
+          }
+        }
+        pendingNote = null;
+      }
+      out.push(...rows);
+      delRun = [];
+      addRun = [];
+    };
     for (const h of hunkIdxs) {
       const hd = diffLines[h];
       // Hunk headers are stored as (start-1) — the number of lines before
       // the hunk — and we have already consumed o/n of those.
+      flush();
       gap((hd.oldLine ?? 0) - o, (hd.newLine ?? 0) - n);
       let i = h + 1;
       while (i < diffLines.length && diffLines[i].kind !== "hunk") {
         const l = diffLines[i];
         if (l.kind === "context") {
+          flush();
           o = l.oldLine ?? o + 1;
           n = l.newLine ?? n + 1;
           out.push({ o, n });
         } else if (l.kind === "del") {
           o = l.oldLine ?? o + 1;
-          out.push({ o, n: null });
+          delRun.push(o);
         } else if (l.kind === "add") {
           n = l.newLine ?? n + 1;
-          out.push({ o: null, n });
+          addRun.push(n);
+        } else if (l.kind === "note") {
+          // "\ No newline at end of file" — belongs to the line before it.
+          pendingNote = {
+            text: l.text.replace(/^\\ /, ""),
+            side:
+              delRun.length > 0 && addRun.length === 0
+                ? "l"
+                : addRun.length > 0
+                  ? "r"
+                  : "b",
+          };
         }
         i++;
       }
     }
+    flush();
     gap(oldLen - o, newLen - n);
     return out;
   }, [diffLines, oldLines, newLines]);
@@ -328,7 +422,14 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
           const barRow = r;
           if (expGaps.has(gapIdx)) {
             for (let x = i; x < j; x++) {
-              items.push({ t: "row", o: aligned[x].o, n: aligned[x].n, key: `r${x}` });
+              items.push({
+                t: "row",
+                o: aligned[x].o,
+                n: aligned[x].n,
+                note: aligned[x].note,
+                noteSide: aligned[x].noteSide,
+                key: `r${x}`,
+              });
               leftRowOfNew[aligned[x].n!] = barRow + 1 + (x - i);
             }
             r += 1 + (j - i);
@@ -339,7 +440,14 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
           }
         } else {
           for (let x = i; x < j; x++) {
-            items.push({ t: "row", o: aligned[x].o, n: aligned[x].n, key: `r${x}` });
+            items.push({
+              t: "row",
+              o: aligned[x].o,
+              n: aligned[x].n,
+              note: aligned[x].note,
+              noteSide: aligned[x].noteSide,
+              key: `r${x}`,
+            });
             leftRowOfNew[aligned[x].n!] = r;
             r++;
           }
@@ -347,7 +455,14 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
         gapIdx++;
         i = j;
       } else {
-        items.push({ t: "row", o: a.o, n: a.n, key: `r${i}` });
+        items.push({
+          t: "row",
+          o: a.o,
+          n: a.n,
+          note: a.note,
+          noteSide: a.noteSide,
+          key: `r${i}`,
+        });
         if (a.n != null) leftRowOfNew[a.n] = r;
         r++;
         i++;
@@ -497,8 +612,23 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
       const row = view.leftRowOfNew[topNew] ?? 0;
       l.scrollTop = Math.max(0, row) * LINE_H;
       l.scrollLeft = t.scrollLeft;
+      const gt = gutterRef.current;
+      if (gt) {
+        gt.scrollTop = l.scrollTop;
+        gt.scrollLeft = 0;
+      }
       requestAnimationFrame(() => (syncing.current = false));
     }
+  };
+
+  // The left pane and gutter have no visible scrollbars; a wheel over them
+  // is forwarded to the right-side scroller, which stays the single driver.
+  const forwardWheel = (e: React.WheelEvent) => {
+    const r = rightScroller();
+    if (!r) return;
+    e.stopPropagation();
+    r.scrollTop += e.deltaY;
+    if (e.deltaX) r.scrollLeft += e.deltaX;
   };
 
   // In commit mode the right pane is a plain scroller (rightRef), in
@@ -515,6 +645,11 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     if (!l || !r || syncing.current) return;
     syncing.current = true;
     requestAnimationFrame(() => (syncing.current = false));
+    const gt = gutterRef.current;
+    if (gt) {
+      gt.scrollTop = l.scrollTop;
+      gt.scrollLeft = 0;
+    }
     if (commit) {
       // Commit mode: both panes render the same items — pixel copy is exact.
       r.scrollTop = l.scrollTop;
@@ -536,6 +671,11 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
       syncing.current = true;
       l.scrollTop = r.scrollTop;
       l.scrollLeft = r.scrollLeft;
+      const gt = gutterRef.current;
+      if (gt) {
+        gt.scrollTop = r.scrollTop;
+        gt.scrollLeft = 0;
+      }
       requestAnimationFrame(() => (syncing.current = false));
     }
   };
@@ -829,9 +969,17 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
           sel={selDel.has(it.o)}
           hov={isHov("del", it.o)}
           ranges={wordMap.o.get(it.o)}
+          note={it.noteSide === "l" || it.noteSide === "b" ? it.note : undefined}
         />
       );
-    return <PlainRow key={it.key} line={it.o} text={oldLines[it.o - 1] ?? ""} />;
+    return (
+      <PlainRow
+        key={it.key}
+        line={it.o}
+        text={oldLines[it.o - 1] ?? ""}
+        note={it.noteSide === "l" || it.noteSide === "b" ? it.note : undefined}
+      />
+    );
   };
   const renderRightItem = (it: ViewItem) => {
     if (it.t === "gap")
@@ -859,9 +1007,54 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
           hov={false}
           flash={flashLine === it.n}
           ranges={wordMap.n.get(it.n)}
+          note={it.noteSide === "r" || it.noteSide === "b" ? it.note : undefined}
         />
       );
-    return <PlainRow key={it.key} line={it.n} text={newLines[it.n - 1] ?? ""} />;
+    return (
+      <PlainRow
+        key={it.key}
+        line={it.n}
+        text={newLines[it.n - 1] ?? ""}
+        note={it.noteSide === "r" || it.noteSide === "b" ? it.note : undefined}
+      />
+    );
+  };
+  // Center gutter cell pair for a row: old line number (left) and new line
+  // number (right), with a checkbox on each changed side. The two halves let
+  // you track which old line a new line came from at a glance. Selection is
+  // delegated to the gutter container (data-* lookups), like the panes.
+  const renderGutterItem = (it: ViewItem) => {
+    if (it.t === "gap") return <GutterBar key={it.key} />;
+    const oDel = it.o != null && delLines.has(it.o);
+    const nAdd = it.n != null && addLines.has(it.n);
+    return (
+      <GutterRow
+        key={it.key}
+        o={it.o}
+        n={it.n}
+        oDel={oDel}
+        nAdd={nAdd}
+        selO={oDel && it.o != null && selDel.has(it.o)}
+        selN={nAdd && it.n != null && selAdd.has(it.n)}
+        selectable={!commit}
+      />
+    );
+  };
+
+  const onGutterClick = (e: React.MouseEvent) => {
+    const cell = (e.target as HTMLElement).closest<HTMLElement>("[data-side]");
+    if (!cell) return;
+    const side = cell.getAttribute("data-side") as Side;
+    const line = Number(cell.getAttribute("data-line"));
+    if (!line) return;
+    if (side === "del") toggleBlockSafe("del", line, e);
+    else toggleBlockSafe("add", line, e);
+  };
+  // Checkbox area = single line; the number area = whole block (like the
+  // pane edge strips).
+  const toggleBlockSafe = (side: Side, line: number, e: React.MouseEvent) => {
+    if ((e.target as HTMLElement).closest("[data-cb]")) toggleSel(side, line);
+    else toggleBlock(side, line);
   };
 
   return (
@@ -985,11 +1178,13 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
         <div className="diff-placeholder">Loading…</div>
       ) : (
         <div className="diff-split">
-          {/* Left pane: old content, read-only */}
+          {/* Left pane: old content, read-only. No scrollbar — the right
+              side's is the single driver (wheel here is forwarded). */}
           <div
             className="diff-pane"
             ref={leftRef}
             onScroll={onLeftScroll}
+            onWheel={forwardWheel}
           >
             <div
               className="diff-rows"
@@ -998,6 +1193,18 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
               onMouseOut={onRowsOut}
             >
               {view.items.map(renderLeftItem)}
+            </div>
+          </div>
+
+          {/* Center gutter: line numbers + selection checkboxes. */}
+          <div
+            className="diff-gutter"
+            ref={gutterRef}
+            onWheel={forwardWheel}
+            onClick={onGutterClick}
+          >
+            <div className="diff-rows">
+              {view.items.map(renderGutterItem)}
             </div>
           </div>
 
@@ -1099,23 +1306,24 @@ const GapBar = memo(function GapBar({
 
 /**
  * An unchanged diff row. Memoized — only re-renders if its text changes.
+ * Line numbers live in the center gutter, not here.
  */
 const PlainRow = memo(function PlainRow({
   line,
   text,
+  note,
 }: {
   line: number;
   text: string;
+  note?: string;
 }) {
   return (
     <div data-line={line} className="diff-row">
-      <span data-ln className="diff-ln">
-        {line}
-      </span>
       <span className="diff-text">
         {"  "}
         {text}
       </span>
+      {note && <span className="diff-note">⊘ {note}</span>}
     </div>
   );
 });
@@ -1135,6 +1343,7 @@ const DiffRow = memo(function DiffRow({
   hov,
   flash = false,
   ranges,
+  note,
 }: {
   line: number;
   text: string;
@@ -1145,6 +1354,7 @@ const DiffRow = memo(function DiffRow({
   hov: boolean;
   flash?: boolean;
   ranges?: CharRange[];
+  note?: string;
 }) {
   let body: ReactNode = text;
   if (ranges && ranges.length > 0) {
@@ -1175,8 +1385,7 @@ const DiffRow = memo(function DiffRow({
         />
       )}
       <span
-        data-ln
-        className={`diff-ln${interactive ? " ln-click" : ""}`}
+        className="diff-text"
         title={
           interactive
             ? change === "del"
@@ -1185,12 +1394,83 @@ const DiffRow = memo(function DiffRow({
             : undefined
         }
       >
-        {line}
-      </span>
-      <span className="diff-text">
         {pre}
         {body}
       </span>
+      {note && <span className="diff-note">⊘ {note}</span>}
+    </div>
+  );
+});
+
+/**
+ * One row of the center gutter: old line number on the left half, new line
+ * number on the right half, with a checkbox on each changed side. Clicking
+ * a checkbox toggles that line; clicking the number toggles the whole block.
+ */
+const GutterRow = memo(function GutterRow({
+  o,
+  n,
+  oDel,
+  nAdd,
+  selO,
+  selN,
+  selectable,
+}: {
+  o: number | null;
+  n: number | null;
+  oDel: boolean;
+  nAdd: boolean;
+  selO: boolean;
+  selN: boolean;
+  selectable: boolean;
+}) {
+  return (
+    <div
+      className={`diff-gutter-row${oDel ? " row-del" : ""}${
+        nAdd ? " row-add" : ""
+      }`}
+    >
+      <span
+        className={`diff-gcell diff-gcell-o${oDel ? " chg-del" : ""}${
+          selO ? " sel" : ""
+        }`}
+        data-side={o != null && oDel ? "del" : undefined}
+        data-line={o != null && oDel ? o : undefined}
+      >
+        {o != null && (
+          <>
+            {selectable && oDel && (
+              <span data-cb className={`diff-cb${selO ? " on" : ""}`} />
+            )}
+            {o}
+          </>
+        )}
+      </span>
+      <span
+        className={`diff-gcell diff-gcell-n${nAdd ? " chg-add" : ""}${
+          selN ? " sel" : ""
+        }`}
+        data-side={n != null && nAdd ? "add" : undefined}
+        data-line={n != null && nAdd ? n : undefined}
+      >
+        {n != null && (
+          <>
+            {selectable && nAdd && (
+              <span data-cb className={`diff-cb${selN ? " on" : ""}`} />
+            )}
+            {n}
+          </>
+        )}
+      </span>
+    </div>
+  );
+});
+
+/** Gutter cell pair for a collapsed gap bar. */
+const GutterBar = memo(function GutterBar() {
+  return (
+    <div className="diff-gutter-row diff-gutter-bar">
+      <span className="diff-gcell">⋯</span>
     </div>
   );
 });

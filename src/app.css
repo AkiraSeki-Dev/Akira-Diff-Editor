@@ -1311,10 +1311,12 @@ body.resizing-col * {
   display: flex;
   min-height: 0;
 }
+/* The left pane has no scrollbar — the right side's is the single driver
+   and the left is scrolled programmatically from it. */
 .diff-pane {
   flex: 1;
   min-width: 0;
-  overflow: auto;
+  overflow: hidden;
   font-family: var(--font-mono, monospace);
   font-size: 12px;
   line-height: 20px;
@@ -1322,6 +1324,79 @@ body.resizing-col * {
 .diff-pane-edit {
   position: relative;
   border-left: 1px solid var(--color-border);
+}
+/* Commit-mode right pane keeps the visible scrollbar (its wrapper scrolls). */
+.diff-pane.diff-pane-edit {
+  overflow: auto;
+}
+/* Center gutter: old line number | new line number + selection boxes. */
+.diff-gutter {
+  width: 124px;
+  flex-shrink: 0;
+  overflow: hidden;
+  background: var(--color-surface);
+  border-left: 1px solid var(--color-border);
+  border-right: 1px solid var(--color-border);
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  user-select: none;
+}
+.diff-gutter-row {
+  display: flex;
+  height: 20px;
+}
+.diff-gcell {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  padding-right: 6px;
+  color: var(--color-text-tertiary);
+  white-space: nowrap;
+}
+.diff-gcell-n {
+  justify-content: flex-start;
+  padding-right: 0;
+  padding-left: 6px;
+}
+.diff-gutter-bar .diff-gcell {
+  justify-content: center;
+}
+/* Changed rows: tint the number cell to match the pane's row. */
+.diff-gutter-row.row-del .diff-gcell-o {
+  background: rgba(248, 81, 73, 0.16);
+  color: #ffa198;
+}
+.diff-gutter-row.row-add .diff-gcell-n {
+  background: rgba(46, 160, 67, 0.16);
+  color: #7ee787;
+}
+/* Selected — overrides the change tint (like the pane rows). */
+.diff-gcell.sel {
+  background: color-mix(in srgb, var(--color-accent) 30%, transparent);
+  color: var(--color-text-primary);
+}
+.diff-cb {
+  width: 11px;
+  height: 11px;
+  flex-shrink: 0;
+  border: 1px solid var(--color-border-secondary);
+  border-radius: 2px;
+  background: var(--color-base);
+  cursor: pointer;
+  position: relative;
+}
+.diff-cb:hover {
+  border-color: var(--color-accent);
+}
+.diff-cb.on::after {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  border-radius: 1px;
+  background: var(--color-accent);
 }
 .diff-rows {
   min-width: 100%;
@@ -1375,45 +1450,13 @@ body.resizing-col * {
 .diff-row.del {
   background: rgba(248, 81, 73, 0.16);
 }
-/* Full-width bar: tint the gutter to match, like GitHub's diff view —
-   a darker shade than the code area so the line-number box reads as a
-   distinct, clickable element. */
-.diff-row.add .diff-ln {
-  background: rgba(46, 160, 67, 0.32);
-}
-.diff-row.del .diff-ln {
-  background: rgba(248, 81, 73, 0.32);
-}
-.diff-ln {
-  width: 56px;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  padding-right: 10px;
-  color: var(--color-text-tertiary);
-  user-select: none;
-  background: var(--color-surface);
-  /* Hairline divider between the gutter box and the code (no layout shift). */
-  box-shadow: inset -1px 0 0 var(--color-border);
-}
 /* Clickable changed rows (line selection for discard). */
 .diff-row.clickable {
   cursor: pointer;
 }
-/* The right pane's ghost layer is pointer-events:none — the line-number
-   gutter of added lines re-enables it so lines can be selected there too. */
-.diff-ln.ln-click {
-  pointer-events: auto;
-  cursor: pointer;
-  user-select: none;
-}
 /* Full-width bar for selected lines (GitHub-style), overrides the add/del tint. */
 .diff-row.sel {
   background: color-mix(in srgb, var(--color-accent) 30%, transparent);
-}
-.diff-row.sel .diff-ln {
-  background: transparent;
 }
 .diff-row.sel .diff-text {
   color: var(--color-text-primary);
@@ -1436,9 +1479,6 @@ body.resizing-col * {
 .diff-row.hov {
   background: color-mix(in srgb, var(--color-accent) 18%, transparent);
 }
-.diff-row.hov .diff-ln {
-  background: transparent;
-}
 .diff-row.hov .diff-text {
   color: var(--color-text-primary);
 }
@@ -1449,6 +1489,17 @@ body.resizing-col * {
 .diff-text {
   white-space: pre;
   tab-size: 4;
+  /* Line numbers moved to the center gutter — keep the code columns of
+     both panes starting at the same x. */
+  padding-left: 12px;
+}
+/* "\ No newline at end of file" marker, rendered inline after the line. */
+.diff-note {
+  font-size: 10px;
+  color: var(--color-text-tertiary);
+  white-space: pre;
+  margin-left: 8px;
+  flex-shrink: 0;
 }
 .diff-row.add .diff-text {
   color: #7ee787;
@@ -1468,14 +1519,14 @@ body.resizing-col * {
 .diff-row.del .diff-word {
   background: rgba(248, 81, 73, 0.45);
 }
-/* Starts right of the gutter (so gutter checkboxes stay clickable) and
-   offsets its text by 2ch to line up with the ghost's "- "/"+ " prefixes. */
+/* Offsets its text by 12px + 2ch to line up with the ghost's
+   "- "/"+ " prefixes (the ghost rows carry a 12px text padding). */
 .diff-textarea {
   position: absolute;
   top: 0;
   right: 0;
   bottom: 0;
-  left: 56px;
+  left: 0;
   border: none;
   outline: none;
   resize: none;
@@ -1484,7 +1535,7 @@ body.resizing-col * {
   font-family: var(--font-mono, monospace);
   font-size: 12px;
   line-height: 20px;
-  padding: 0 12px 0 2ch;
+  padding: 0 12px 0 calc(12px + 2ch);
   tab-size: 4;
   white-space: pre;
   overflow: auto;
