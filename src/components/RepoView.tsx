@@ -62,7 +62,10 @@ export default function RepoView({ repo }: { repo: Repo }) {
   const gitProgress = useAppStore((s) => s.gitProgress);
   const setGitProgress = useAppStore((s) => s.setGitProgress);
 
-  const [branches, setBranches] = useState<string[]>([]);
+  const [branches, setBranches] = useState<{
+    local: string[];
+    remote: string[];
+  }>({ local: [], remote: [] });
   const [branchMenuOpen, setBranchMenuOpen] = useState(false);
   const [newBranch, setNewBranch] = useState("");
   const [lastSynced, setLastSynced] = useState<number | null>(null);
@@ -209,6 +212,10 @@ export default function RepoView({ repo }: { repo: Repo }) {
     }
     setBranchMenuOpen((v) => !v);
   };
+
+  /** `origin/foo` → `foo`; git then creates the local tracking branch. */
+  const checkoutRemote = (b: string) =>
+    checkout(b.includes("/") ? b.split("/").slice(1).join("/") : b);
 
   const checkout = async (b: string) => {
     setBusy(`Switching to ${b}…`);
@@ -675,7 +682,7 @@ export default function RepoView({ repo }: { repo: Repo }) {
             {branchMenuOpen && (
               <div className="branch-popover">
                 <div className="branch-popover-title">Switch branch</div>
-                {branches.map((b) => (
+                {branches.local.map((b) => (
                   <button
                     key={b}
                     className={`branch-option ${
@@ -685,6 +692,25 @@ export default function RepoView({ repo }: { repo: Repo }) {
                   >
                     {b}
                     {status?.branch === b && (
+                      <span className="branch-current-tag">✓</span>
+                    )}
+                  </button>
+                ))}
+                {branches.remote.length > 0 && (
+                  <div className="branch-popover-title">Other branches</div>
+                )}
+                {branches.remote.map((b) => (
+                  <button
+                    key={b}
+                    className={`branch-option ${
+                      status?.branch === b.split("/").slice(1).join("/")
+                        ? "current"
+                        : ""
+                    }`}
+                    onClick={() => checkoutRemote(b)}
+                  >
+                    {b}
+                    {status?.branch === b.split("/").slice(1).join("/") && (
                       <span className="branch-current-tag">✓</span>
                     )}
                   </button>

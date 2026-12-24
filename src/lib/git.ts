@@ -62,12 +62,18 @@ export interface TagInfo {
   commit: string;
 }
 
+export interface BranchList {
+  local: string[];
+  /** Remote branches as `remote/name` (e.g. `origin/main`). */
+  remote: string[];
+}
+
 export const git = {
   open: (path: string) => invoke<string>("repo_open", { path }),
   remoteUrl: (path: string) => invoke<string>("repo_remote_url", { path }),
   deleteLocal: (path: string) => invoke<string>("repo_delete_local", { path }),
   status: (repo: string) => invoke<RepoStatus>("repo_status", { repo }),
-  branches: (repo: string) => invoke<string[]>("repo_branches", { repo }),
+  branches: (repo: string) => invoke<BranchList>("repo_branches", { repo }),
   checkout: (repo: string, branch: string) =>
     invoke<string>("repo_checkout", { repo, branch }),
   branchCreate: (repo: string, name: string) =>

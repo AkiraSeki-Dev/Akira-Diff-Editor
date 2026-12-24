@@ -572,21 +572,38 @@ fn repo_status_sync(repo: String) -> Result<RepoStatus, String> {
     })
 }
 
+#[derive(Serialize)]
+pub struct BranchList {
+    pub local: Vec<String>,
+    /// Remote branches as `remote/name` (e.g. `origin/main`); the
+    /// symbolic `origin/HEAD` pointer is filtered out.
+    pub remote: Vec<String>,
+}
+
 #[tauri::command]
-pub(crate) async fn repo_branches(repo: String) -> Result<Vec<String>, String> {
+pub(crate) async fn repo_branches(repo: String) -> Result<BranchList, String> {
     block(move || repo_branches_sync(repo)).await
 }
 
-fn repo_branches_sync(repo: String) -> Result<Vec<String>, String> {
-    let out = run_git(
+fn repo_branches_sync(repo: String) -> Result<BranchList, String> {
+    let parse = |out: String| -> Vec<String> {
+        out.lines()
+            .map(|l| l.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect()
+    };
+    let local = parse(run_git(
         Some(&repo),
         &[arg("branch"), arg("--format=%(refname:short)")],
-    )?;
-    Ok(out
-        .lines()
-        .map(|l| l.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .collect())
+    )?);
+    let remote = parse(run_git(
+        Some(&repo),
+        &[arg("branch"), arg("-r"), arg("--format=%(refname:short)")],
+    )?)
+    .into_iter()
+    .filter(|s| s.as_str() != "HEAD" && !s.ends_with("/HEAD"))
+    .collect();
+    Ok(BranchList { local, remote })
 }
 
 #[tauri::command]
