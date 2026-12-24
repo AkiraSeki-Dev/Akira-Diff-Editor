@@ -228,15 +228,24 @@ export default function ChangesView({ repo, onRefresh }: Props) {
     setBusy("Committing…");
     try {
       if (!isSvn) {
-        // Stage exactly the checked files, unstage the rest — the commit
-        // (and therefore the push) carries only what was ticked.
-        await Promise.all(
-          files.map((f) =>
-            excluded.has(f.path)
-              ? git.unstage(repo.path, f.path)
-              : git.stage(repo.path, f.path)
-          )
-        );
+        // Bring the index in line with the ticks — but only spawn a git
+        // process where the index actually disagrees: unstage what's ticked
+        // off, stage what's ticked on (including resolved conflicts "U"
+        // and unversioned "?").
+        const ops: Promise<unknown>[] = [];
+        for (const f of files) {
+          if (excluded.has(f.path)) {
+            if (f.indexStatus !== " " && f.indexStatus !== "U")
+              ops.push(git.unstage(repo.path, f.path));
+          } else if (
+            f.indexStatus === " " ||
+            f.indexStatus === "?" ||
+            f.indexStatus === "U"
+          ) {
+            ops.push(git.stage(repo.path, f.path));
+          }
+        }
+        await Promise.all(ops);
       }
       await git.commit(repo.path, fullMessage);
       setSummary("");

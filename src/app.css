@@ -1218,6 +1218,8 @@ body.resizing-col * {
   width: max-content;
   min-width: 100%;
   pointer-events: none;
+  /* Scrolled via a direct DOM transform — keep it on its own layer. */
+  will-change: transform;
 }
 .diff-row {
   display: flex;
@@ -1310,6 +1312,18 @@ body.resizing-col * {
 }
 .diff-row.del .diff-text {
   color: #ffa198;
+}
+/* Word-level highlight inside a changed line — a darker shade of the
+   line's own tint marks exactly which words moved. */
+.diff-word {
+  border-radius: 2px;
+  color: inherit;
+}
+.diff-row.add .diff-word {
+  background: rgba(46, 160, 67, 0.45);
+}
+.diff-row.del .diff-word {
+  background: rgba(248, 81, 73, 0.45);
 }
 /* Starts right of the gutter (so gutter checkboxes stay clickable) and
    offsets its text by 2ch to line up with the ghost's "- "/"+ " prefixes. */

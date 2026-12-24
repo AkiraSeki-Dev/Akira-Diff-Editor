@@ -1,8 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import type { Repo } from "../store/useAppStore";
 import { useAppStore } from "../store/useAppStore";
 import { git, type DiffLine } from "../lib/git";
 import { svn } from "../lib/svn";
+import { wordRanges, type CharRange } from "../lib/worddiff";
 import ImageDiffView, { isImagePath } from "./ImageDiffView";
 
 interface Props {
@@ -16,6 +25,8 @@ interface Props {
 // Must match the line-height of .diff-row / .diff-textarea in app.css.
 const LINE_H = 20;
 
+type Side = "add" | "del";
+
 /**
  * Side-by-side diff: old content on the left, editable new content on the
  * right. The right pane is a transparent textarea sitting on top of a
@@ -24,6 +35,12 @@ const LINE_H = 20;
  * Changed lines carry a "- " / "+ " prefix in the text column, and a
  * checkbox in the gutter so individual lines (or a whole side via the
  * "all" buttons) can be discarded, like GitHub Desktop.
+ *
+ * Performance: rows are memoized and all click/hover interaction is
+ * delegated to the pane container (data-* lookups), so a hover or
+ * selection change only re-renders the rows whose props actually
+ * changed. The ghost pane's scroll offset is applied as a direct DOM
+ * transform — no React state — so scrolling never re-renders the tree.
  */
 export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
   const status = useAppStore((s) => s.status);
@@ -56,22 +73,23 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
   const [loaded, setLoaded] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [scroll, setScroll] = useState({ y: 0, x: 0 });
   const [hunkIdx, setHunkIdx] = useState(-1);
   const [flashLine, setFlashLine] = useState<number | null>(null);
   // Line numbers selected for discard.
   const [selAdd, setSelAdd] = useState<Set<number>>(new Set());
   const [selDel, setSelDel] = useState<Set<number>>(new Set());
-  // Hover preview: a single line (line-number box) or a whole block
-  // (far-left edge strip), GitHub Desktop style.
+  // Hover preview: a range of changed lines (single line or whole block),
+  // GitHub Desktop style. Primitives so memoized rows can bail out.
   const [hover, setHover] = useState<{
-    side: "add" | "del";
-    lines: Set<number>;
+    side: Side;
+    start: number;
+    end: number;
   } | null>(null);
 
   const leftRef = useRef<HTMLDivElement>(null);
   const rightRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
+  const ghostRef = useRef<HTMLDivElement>(null);
   const syncing = useRef(false);
 
   const isImage = isImagePath(path);
@@ -142,6 +160,8 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
       setSelAdd(new Set());
       setSelDel(new Set());
       setHover(null);
+      // Reset the ghost transform — the file changed size.
+      if (ghostRef.current) ghostRef.current.style.transform = "";
     } catch (e) {
       showToast(`Could not load diff: ${String(e)}`);
     } finally {
@@ -161,6 +181,45 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     },
     []
   );
+
+  const oldLines = useMemo(() => oldText.split("\n"), [oldText]);
+  const newLines = useMemo(() => newText.split("\n"), [newText]);
+
+  // ----- word-level highlighting ----------------------------------------
+  // Pair deleted/added lines within each hunk (kth del with kth add) and
+  // run a word LCS on each pair. Computed once per load and cached.
+  const wordMap = useMemo(() => {
+    const o = new Map<number, CharRange[]>();
+    const n = new Map<number, CharRange[]>();
+    const oldArr = oldText.split("\n");
+    const newArr = newText.split("\n");
+    let delRun: number[] = [];
+    let addRun: number[] = [];
+    const flush = () => {
+      const m = Math.min(delRun.length, addRun.length);
+      for (let k = 0; k < m; k++) {
+        const r = wordRanges(
+          oldArr[delRun[k] - 1] ?? "",
+          newArr[addRun[k] - 1] ?? ""
+        );
+        if (r) {
+          if (r.old.length) o.set(delRun[k], r.old);
+          if (r.new.length) n.set(addRun[k], r.new);
+        }
+      }
+      delRun = [];
+      addRun = [];
+    };
+    for (const l of diffLines) {
+      if (l.kind === "del" && l.oldLine != null) delRun.push(l.oldLine);
+      else if (l.kind === "add" && l.newLine != null) addRun.push(l.newLine);
+      else flush();
+    }
+    flush();
+    return { o, n };
+  }, [diffLines, oldText, newText]);
+
+  // ----- hunk navigation --------------------------------------------------
 
   // 1-based new-file line where each hunk begins (prefer the first added
   // line of the hunk so the jump lands on the change itself).
@@ -198,7 +257,7 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
       setFlashLine(line);
       window.setTimeout(() => setFlashLine((v) => (v === line ? null : v)), 700);
     },
-    [hunkAnchors, hunkIdx]
+    [hunkAnchors, hunkIdx, commit]
   );
 
   const onRootKeyDown = (e: React.KeyboardEvent) => {
@@ -212,9 +271,15 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     }
   };
 
+  // ----- synced scrolling ---------------------------------------------------
+  // The ghost offset is written straight to the DOM — keeping it in state
+  // would re-render the whole row tree on every scroll frame.
+
   const onTaScroll = (e: React.UIEvent<HTMLTextAreaElement>) => {
     const t = e.currentTarget;
-    setScroll({ y: t.scrollTop, x: t.scrollLeft });
+    const g = ghostRef.current;
+    if (g)
+      g.style.transform = `translate(${-t.scrollLeft}px, ${-t.scrollTop}px)`;
     if (leftRef.current && !syncing.current) {
       syncing.current = true;
       leftRef.current.scrollTop = t.scrollTop;
@@ -287,7 +352,7 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
 
   const selCount = selAdd.size + selDel.size;
 
-  const toggleSel = (side: "add" | "del", n: number) => {
+  const toggleSel = (side: Side, n: number) => {
     const up = (prev: Set<number>) => {
       const s = new Set(prev);
       if (s.has(n)) s.delete(n);
@@ -298,22 +363,27 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     else setSelDel(up);
   };
 
-  /** Maximal run of consecutive changed line numbers containing `n`. */
-  const blockOf = (set: Set<number>, n: number): Set<number> => {
-    const out = new Set<number>([n]);
-    for (let x = n + 1; set.has(x); x++) out.add(x);
-    for (let x = n - 1; set.has(x); x--) out.add(x);
-    return out;
+  /** [lo, hi] of the maximal run of consecutive changed lines at `n`. */
+  const blockRange = (set: Set<number>, n: number): [number, number] => {
+    let lo = n;
+    let hi = n;
+    while (set.has(lo - 1)) lo--;
+    while (set.has(hi + 1)) hi++;
+    return [lo, hi];
   };
 
   /** Toggle a whole block: all selected -> clear, otherwise select. */
-  const toggleBlock = (side: "add" | "del", block: Set<number>) => {
+  const toggleBlock = (side: Side, n: number) => {
+    const set = side === "add" ? addLines : delLines;
+    const [lo, hi] = blockRange(set, n);
+    const block: number[] = [];
+    for (let x = lo; x <= hi; x++) block.push(x);
     const up = (prev: Set<number>) => {
-      const all = [...block].every((n) => prev.has(n));
+      const all = block.every((x) => prev.has(x));
       const s = new Set(prev);
-      for (const n of block) {
-        if (all) s.delete(n);
-        else s.add(n);
+      for (const x of block) {
+        if (all) s.delete(x);
+        else s.add(x);
       }
       return s;
     };
@@ -321,7 +391,7 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     else setSelDel(up);
   };
 
-  const toggleAll = (side: "add" | "del") => {
+  const toggleAll = (side: Side) => {
     if (side === "add") {
       const all = addLines.size > 0 && selAdd.size === addLines.size;
       setSelAdd(all ? new Set() : new Set(addLines));
@@ -336,8 +406,6 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
    * the selected deleted lines restored, walking the diff in order.
    */
   const rebuild = () => {
-    const oldArr = oldText.split("\n");
-    const newArr = newText.split("\n");
     const out: string[] = [];
     for (const l of diffLines) {
       if (l.kind === "hunk" || l.kind === "note") continue;
@@ -346,17 +414,17 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
         const ol = l.oldLine;
         out.push(
           nl != null
-            ? newArr[nl - 1] ?? ""
+            ? newLines[nl - 1] ?? ""
             : ol != null
-              ? oldArr[ol - 1] ?? ""
+              ? oldLines[ol - 1] ?? ""
               : l.text
         );
       } else if (l.kind === "add") {
         const nl = l.newLine;
-        if (nl != null && !selAdd.has(nl)) out.push(newArr[nl - 1] ?? "");
+        if (nl != null && !selAdd.has(nl)) out.push(newLines[nl - 1] ?? "");
       } else if (l.kind === "del") {
         const ol = l.oldLine;
-        if (ol != null && selDel.has(ol)) out.push(oldArr[ol - 1] ?? "");
+        if (ol != null && selDel.has(ol)) out.push(oldLines[ol - 1] ?? "");
       }
     }
     let s = out.join("\n");
@@ -386,6 +454,77 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
       showToast(`Discard failed: ${String(e)}`);
     }
   };
+
+  // ----- delegated row interaction --------------------------------------
+  // Rows carry data-line (and the edge/line-number spans carry data-edge /
+  // data-ln); the pane container handles click + hover for all of them.
+  // No per-row closures — memoized rows keep their props referentially
+  // stable and only the affected rows re-render.
+
+  const hitAt = (t: EventTarget | null) => {
+    const el = t as HTMLElement | null;
+    const row = el?.closest("[data-line]");
+    if (!row) return null;
+    return {
+      n: Number(row.getAttribute("data-line")),
+      edge: !!el?.closest("[data-edge]"),
+    };
+  };
+
+  // Bail out of the state update when the hover didn't actually change —
+  // mouseover fires across element boundaries inside a row.
+  const setHoverAt = (side: Side, start: number, end: number) =>
+    setHover((prev) =>
+      prev && prev.side === side && prev.start === start && prev.end === end
+        ? prev
+        : { side, start, end }
+    );
+
+  const onLeftClick = (e: React.MouseEvent) => {
+    const h = hitAt(e.target);
+    if (!h || !delLines.has(h.n)) return;
+    if (h.edge) toggleBlock("del", h.n);
+    else toggleSel("del", h.n);
+  };
+  const onRightClick = (e: React.MouseEvent) => {
+    const h = hitAt(e.target);
+    if (!h || !addLines.has(h.n)) return;
+    if (h.edge) toggleBlock("add", h.n);
+    else toggleSel("add", h.n);
+  };
+  const onLeftOver = (e: React.MouseEvent) => {
+    const h = hitAt(e.target);
+    if (!h || !delLines.has(h.n)) {
+      setHover(null);
+      return;
+    }
+    if (h.edge) {
+      const [lo, hi] = blockRange(delLines, h.n);
+      setHoverAt("del", lo, hi);
+    } else {
+      setHoverAt("del", h.n, h.n);
+    }
+  };
+  const onRightOver = (e: React.MouseEvent) => {
+    const h = hitAt(e.target);
+    if (!h || !addLines.has(h.n)) {
+      setHover(null);
+      return;
+    }
+    if (h.edge) {
+      const [lo, hi] = blockRange(addLines, h.n);
+      setHoverAt("add", lo, hi);
+    } else {
+      setHoverAt("add", h.n, h.n);
+    }
+  };
+  const onRowsOut = (e: React.MouseEvent) => {
+    const to = e.relatedTarget as HTMLElement | null;
+    if (!to?.closest("[data-line]")) setHover(null);
+  };
+
+  const isHov = (side: Side, n: number) =>
+    hover !== null && hover.side === side && n >= hover.start && n <= hover.end;
 
   // A merge-conflicted file: guide the user through resolving it.
   if (isConflict) {
@@ -440,9 +579,6 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
       </div>
     );
   }
-
-  const oldLines = oldText.split("\n");
-  const newLines = newText.split("\n");
 
   return (
     <div className="diff-view" onKeyDown={onRootKeyDown}>
@@ -553,64 +689,29 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
             ref={leftRef}
             onScroll={onLeftScroll}
           >
-            <div className="diff-rows">
-              {oldLines.map((t, i) => {
-                const isDel = delLines.has(i + 1);
-                const isSel = selDel.has(i + 1);
-                const isHov =
-                  hover?.side === "del" && hover.lines.has(i + 1);
-                return (
-                  <div
+            <div
+              className="diff-rows"
+              onClick={onLeftClick}
+              onMouseOver={onLeftOver}
+              onMouseOut={onRowsOut}
+            >
+              {oldLines.map((t, i) =>
+                delLines.has(i + 1) ? (
+                  <DiffRow
                     key={i}
-                    className={`diff-row ${isDel ? "del clickable" : ""} ${
-                      isSel ? "sel" : ""
-                    } ${isHov ? "hov" : ""}`}
-                    onClick={isDel ? () => toggleSel("del", i + 1) : undefined}
-                    title={
-                      isDel
-                        ? "Click to select — discarding restores this line"
-                        : undefined
-                    }
-                  >
-                    {isDel && (
-                      <span
-                        className="diff-edge"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggleBlock("del", blockOf(delLines, i + 1));
-                        }}
-                        onMouseEnter={() =>
-                          setHover({
-                            side: "del",
-                            lines: blockOf(delLines, i + 1),
-                          })
-                        }
-                        onMouseLeave={() => setHover(null)}
-                        title="Click to select the whole block of changed lines"
-                      />
-                    )}
-                    <span
-                      className={`diff-ln ${isDel ? "ln-click" : ""}`}
-                      onMouseEnter={
-                        isDel
-                          ? () =>
-                              setHover({
-                                side: "del",
-                                lines: new Set([i + 1]),
-                              })
-                          : undefined
-                      }
-                      onMouseLeave={isDel ? () => setHover(null) : undefined}
-                    >
-                      {i + 1}
-                    </span>
-                    <span className="diff-text">
-                      {isDel ? "- " : "  "}
-                      {t}
-                    </span>
-                  </div>
-                );
-              })}
+                    line={i + 1}
+                    text={t}
+                    pre="- "
+                    change="del"
+                    interactive
+                    sel={selDel.has(i + 1)}
+                    hov={isHov("del", i + 1)}
+                    ranges={wordMap.o.get(i + 1)}
+                  />
+                ) : (
+                  <PlainRow key={i} line={i + 1} text={t} />
+                )
+              )}
             </div>
           </div>
 
@@ -622,113 +723,173 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
               onScroll={onRightScroll}
             >
               <div className="diff-rows">
-                {newLines.map((t, i) => {
-                  const isAdd = addLines.has(i + 1);
-                  return (
-                    <div
+                {newLines.map((t, i) =>
+                  addLines.has(i + 1) ? (
+                    <DiffRow
                       key={i}
-                      className={`diff-row ${isAdd ? "add" : ""} ${
-                        flashLine === i + 1 ? "flash" : ""
-                      }`}
-                    >
-                      <span className="diff-ln">{i + 1}</span>
-                      <span className="diff-text">
-                        {isAdd ? "+ " : "  "}
-                        {t}
-                      </span>
-                    </div>
-                  );
-                })}
+                      line={i + 1}
+                      text={t}
+                      pre="+ "
+                      change="add"
+                      interactive={false}
+                      sel={false}
+                      hov={false}
+                      flash={flashLine === i + 1}
+                      ranges={wordMap.n.get(i + 1)}
+                    />
+                  ) : (
+                    <PlainRow key={i} line={i + 1} text={t} />
+                  )
+                )}
               </div>
             </div>
           ) : (
-          /* Working-copy mode: editable */
-          <div className="diff-pane diff-pane-edit">
-            <div
-              className="diff-rows diff-rows-ghost"
-              style={{
-                transform: `translate(${-scroll.x}px, ${-scroll.y}px)`,
-              }}
-            >
-              {newLines.map((t, i) => {
-                const isAdd = addLines.has(i + 1);
-                const isSel = selAdd.has(i + 1);
-                const isHov =
-                  hover?.side === "add" && hover.lines.has(i + 1);
-                return (
-                  <div
-                    key={i}
-                    className={`diff-row ${isAdd ? "add" : ""} ${
-                      flashLine === i + 1 ? "flash" : ""
-                    } ${isSel ? "sel" : ""} ${isHov ? "hov" : ""}`}
-                  >
-                    {isAdd && (
-                      <span
-                        className="diff-edge"
-                        onClick={() =>
-                          toggleBlock("add", blockOf(addLines, i + 1))
-                        }
-                        onMouseEnter={() =>
-                          setHover({
-                            side: "add",
-                            lines: blockOf(addLines, i + 1),
-                          })
-                        }
-                        onMouseLeave={() => setHover(null)}
-                        title="Click to select the whole block of changed lines"
-                      />
-                    )}
-                    <span
-                      className={`diff-ln ${isAdd ? "ln-click" : ""}`}
-                      onClick={
-                        isAdd ? () => toggleSel("add", i + 1) : undefined
-                      }
-                      onMouseEnter={
-                        isAdd
-                          ? () =>
-                              setHover({
-                                side: "add",
-                                lines: new Set([i + 1]),
-                              })
-                          : undefined
-                      }
-                      onMouseLeave={isAdd ? () => setHover(null) : undefined}
-                      title={
-                        isAdd
-                          ? "Click to select — discarding removes this line"
-                          : undefined
-                      }
-                    >
-                      {i + 1}
-                    </span>
-                    <span className="diff-text" aria-hidden="true">
-                      {isAdd ? "+ " : "  "}
-                      {t}
-                    </span>
-                  </div>
-                );
-              })}
+            /* Working-copy mode: editable */
+            <div className="diff-pane diff-pane-edit">
+              <div
+                className="diff-rows diff-rows-ghost"
+                ref={ghostRef}
+                onClick={onRightClick}
+                onMouseOver={onRightOver}
+                onMouseOut={onRowsOut}
+              >
+                {newLines.map((t, i) =>
+                  addLines.has(i + 1) ? (
+                    <DiffRow
+                      key={i}
+                      line={i + 1}
+                      text={t}
+                      pre="+ "
+                      change="add"
+                      interactive
+                      sel={selAdd.has(i + 1)}
+                      hov={isHov("add", i + 1)}
+                      flash={flashLine === i + 1}
+                      ranges={wordMap.n.get(i + 1)}
+                    />
+                  ) : (
+                    <PlainRow key={i} line={i + 1} text={t} />
+                  )
+                )}
+              </div>
+              <textarea
+                ref={taRef}
+                className="diff-textarea"
+                value={newText}
+                onChange={(e) => {
+                  setNewText(e.target.value);
+                  if (!dirty) {
+                    setDirty(true);
+                    setDirtyFile(path);
+                  }
+                }}
+                onScroll={onTaScroll}
+                wrap="off"
+                spellCheck={false}
+                placeholder="(empty file)"
+              />
             </div>
-            <textarea
-              ref={taRef}
-              className="diff-textarea"
-              value={newText}
-              onChange={(e) => {
-                setNewText(e.target.value);
-                if (!dirty) {
-                  setDirty(true);
-                  setDirtyFile(path);
-                }
-              }}
-              onScroll={onTaScroll}
-              wrap="off"
-              spellCheck={false}
-              placeholder="(empty file)"
-            />
-          </div>
           )}
         </div>
       )}
     </div>
   );
 }
+
+/**
+ * An unchanged diff row. Memoized — only re-renders if its text changes.
+ */
+const PlainRow = memo(function PlainRow({
+  line,
+  text,
+}: {
+  line: number;
+  text: string;
+}) {
+  return (
+    <div data-line={line} className="diff-row">
+      <span data-ln className="diff-ln">
+        {line}
+      </span>
+      <span className="diff-text">
+        {"  "}
+        {text}
+      </span>
+    </div>
+  );
+});
+
+/**
+ * A changed (add/del) diff row. Memoized on primitives — hover, selection
+ * and the cached word ranges all compare by value/reference, so a hover on
+ * one line doesn't re-render its thousands of neighbours.
+ */
+const DiffRow = memo(function DiffRow({
+  line,
+  text,
+  pre,
+  change,
+  interactive,
+  sel,
+  hov,
+  flash = false,
+  ranges,
+}: {
+  line: number;
+  text: string;
+  pre: string; // "- " / "+ "
+  change: Side;
+  interactive: boolean;
+  sel: boolean;
+  hov: boolean;
+  flash?: boolean;
+  ranges?: CharRange[];
+}) {
+  let body: ReactNode = text;
+  if (ranges && ranges.length > 0) {
+    const parts: ReactNode[] = [];
+    let cur = 0;
+    for (const [s, e] of ranges) {
+      if (s > cur) parts.push(text.slice(cur, s));
+      parts.push(
+        <mark key={s} className="diff-word">
+          {text.slice(s, e)}
+        </mark>
+      );
+      cur = e;
+    }
+    if (cur < text.length) parts.push(text.slice(cur));
+    body = parts;
+  }
+  const cls = `diff-row ${change}${interactive ? " clickable" : ""}${
+    sel ? " sel" : ""
+  }${hov ? " hov" : ""}${flash ? " flash" : ""}`;
+  return (
+    <div data-line={line} className={cls}>
+      {interactive && (
+        <span
+          data-edge
+          className="diff-edge"
+          title="Click to select the whole block of changed lines"
+        />
+      )}
+      <span
+        data-ln
+        className={`diff-ln${interactive ? " ln-click" : ""}`}
+        title={
+          interactive
+            ? change === "del"
+              ? "Click to select — discarding restores this line"
+              : "Click to select — discarding removes this line"
+            : undefined
+        }
+      >
+        {line}
+      </span>
+      <span className="diff-text">
+        {pre}
+        {body}
+      </span>
+    </div>
+  );
+});
