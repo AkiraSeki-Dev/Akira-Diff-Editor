@@ -53,6 +53,7 @@ export default function RepoView({ repo }: { repo: Repo }) {
   const setTab = useAppStore((s) => s.setTab);
   const leftWidth = useAppStore((s) => s.leftWidth);
   const setLeftWidth = useAppStore((s) => s.setLeftWidth);
+  const histListWidth = useAppStore((s) => s.histListWidth);
   const showToast = useAppStore((s) => s.showToast);
   const updateRepo = useAppStore((s) => s.updateRepo);
   const setBusy = useAppStore((s) => s.setBusy);
@@ -547,8 +548,15 @@ export default function RepoView({ repo }: { repo: Repo }) {
 
   return (
     <div
-      className="repo-view"
-      style={{ "--left-w": `${leftWidth}px` } as React.CSSProperties}
+      className={`repo-view ${activeTab === "history" ? "is-history" : ""}`}
+      style={
+        {
+          "--left-w": `${leftWidth}px`,
+          // Also on .repo-view so the tab-row divider line can align
+          // with the history columns below (see .tabs::after).
+          "--hist-list-w": `${histListWidth}px`,
+        } as React.CSSProperties
+      }
     >
       <div className="repo-header">
         {isSvn ? (
@@ -678,6 +686,14 @@ export default function RepoView({ repo }: { repo: Repo }) {
         <button
           className={`tab ${activeTab === "changes" ? "active" : ""}`}
           onClick={() => setTab("changes")}
+          // On the History tab the divider sits exactly above the
+          // commits|files column divider, so the vertical line runs
+          // unbroken from the top of the tab row to the bottom.
+          style={
+            activeTab === "history"
+              ? { flex: "0 0 auto", width: `${histListWidth}px` }
+              : undefined
+          }
         >
           Changes
         </button>

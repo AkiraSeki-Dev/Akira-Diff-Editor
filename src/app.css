@@ -447,6 +447,21 @@
   border-left: 1px solid var(--color-border);
   border-bottom: 1px solid var(--color-border);
   background: var(--color-surface);
+  position: relative;
+}
+/* History tab only: continue the commits|files divider line up through
+   the tab row. The Changes tab is sized (in RepoView) so the tab-divider
+   lands on exactly this x — one unbroken line from the tab row's top
+   edge down to the bottom of the window. */
+.repo-view.is-history .tabs::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--hist-list-w, 200px);
+  width: 1px;
+  background: var(--color-border);
+  pointer-events: none;
 }
 .tab-divider {
   width: 1px;

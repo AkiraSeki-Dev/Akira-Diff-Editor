@@ -293,10 +293,7 @@ export default function HistoryView({ repo, onRefresh }: Props) {
   };
 
   return (
-    <div
-      className="history"
-      style={{ "--hist-list-w": `${histListWidth}px` } as React.CSSProperties}
-    >
+    <div className="history">
       {/* Commits / Revisions column */}
       <div className="history-col history-commits-col">
         <div className="hist-col-head">
