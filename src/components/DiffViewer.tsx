@@ -521,21 +521,31 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aligned, newLen, commit, collapse, expGaps]);
 
-  // First view row of each visual changed block that has changes on BOTH
-  // sides — the middle band's tick sits there. One-side-only blocks
-  // (del-only / add-only) get no middle tick. Computed by view position
-  // (not line numbers) so a block whose sides start on different rows
-  // gets a single tick.
-  const midBlockTops = useMemo(() => {
-    const tops = new Set<string>();
-    let startKey: string | null = null;
+  // Middle-band state per visual changed block, computed by view position
+  // (not line numbers) so a block whose sides start on different rows is
+  // one block:
+  //  - midTickKeys: top row of a block that has changes on BOTH sides and
+  //    is fully ticked — the band's tick sits there.
+  //  - midOnKeys: every row of a fully-ticked block — the band is solid
+  //    blue there; a not-fully-ticked band stays a lighter grey, no tick.
+  const { midTickKeys, midOnKeys } = useMemo(() => {
+    const tickKeys = new Set<string>();
+    const onKeys = new Set<string>();
+    const ticked = (side: Side, x: number): boolean =>
+      selMode ? (side === "add" ? selAdd : selDel).has(x) : true;
+    let block: string[] = [];
     let hasDel = false;
     let hasAdd = false;
+    let allOn = true;
     const flush = () => {
-      if (startKey !== null && hasDel && hasAdd) tops.add(startKey);
-      startKey = null;
+      if (block.length > 0) {
+        if (allOn) for (const k of block) onKeys.add(k);
+        if (hasDel && hasAdd && allOn) tickKeys.add(block[0]);
+      }
+      block = [];
       hasDel = false;
       hasAdd = false;
+      allOn = true;
     };
     for (const it of view.items) {
       if (it.t !== "row") {
@@ -548,13 +558,19 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
         flush();
         continue;
       }
-      if (startKey === null) startKey = it.key;
-      if (d) hasDel = true;
-      if (a) hasAdd = true;
+      block.push(it.key);
+      if (d) {
+        hasDel = true;
+        if (!ticked("del", it.o!)) allOn = false;
+      }
+      if (a) {
+        hasAdd = true;
+        if (!ticked("add", it.n!)) allOn = false;
+      }
     }
     flush();
-    return tops;
-  }, [view, delLines, addLines]);
+    return { midTickKeys: tickKeys, midOnKeys: onKeys };
+  }, [view, delLines, addLines, selMode, selAdd, selDel]);
 
   // ----- word-level highlighting ----------------------------------------
   // Pair deleted/added lines within each hunk (kth del with kth add) and
@@ -1189,7 +1205,8 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
         nAdd={nAdd}
         onO={oDel && it.o != null && isTickOn("del", it.o)}
         onN={nAdd && it.n != null && isTickOn("add", it.n)}
-        midTick={midBlockTops.has(it.key)}
+        midTick={midTickKeys.has(it.key)}
+        onMid={midOnKeys.has(it.key)}
         selectable={!commit}
         hovO={gHov != null && oDel && it.o != null && gHov.del.has(it.o)}
         hovN={gHov != null && nAdd && it.n != null && gHov.add.has(it.n)}
@@ -1604,6 +1621,7 @@ const GutterRow = memo(function GutterRow({
   onO,
   onN,
   midTick,
+  onMid,
   selectable,
   hovO,
   hovN,
@@ -1615,6 +1633,7 @@ const GutterRow = memo(function GutterRow({
   onO: boolean;
   onN: boolean;
   midTick: boolean;
+  onMid: boolean;
   selectable: boolean;
   hovO: boolean;
   hovN: boolean;
@@ -1642,7 +1661,7 @@ const GutterRow = memo(function GutterRow({
       {/* Middle column: hover previews both blocks, click toggles the
           whole block on both sides; blue while either side is ticked. */}
       <span
-        className={`diff-gmid${onO || onN ? " on" : ""}`}
+        className={`diff-gmid${onMid ? " on" : ""}`}
         data-mid
         data-o={oDel && o != null ? o : undefined}
         data-n={nAdd && n != null ? n : undefined}

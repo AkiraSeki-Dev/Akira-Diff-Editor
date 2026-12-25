@@ -1406,19 +1406,21 @@ body.resizing-col * {
 .diff-gutter-bar .diff-gcell {
   justify-content: center;
 }
-/* Changed rows: every changed number cell keeps its red/green tint
-   (that is the normal, un-ticked colour). Ticked lines go brighter. */
+/* Changed rows: un-ticked lines sit in a dark, muted tint (darker than
+   the pane's red/green); ticked lines go full bright red/green. */
 .diff-gcell-o.chg {
-  background: rgba(248, 81, 73, 0.16);
+  background: rgba(248, 81, 73, 0.14);
 }
 .diff-gcell-n.chg {
-  background: rgba(46, 160, 67, 0.16);
+  background: rgba(46, 160, 67, 0.14);
 }
 .diff-gcell-o.on {
-  background: rgba(248, 81, 73, 0.45);
+  background: #ff3b30;
+  color: var(--color-text-primary);
 }
 .diff-gcell-n.on {
-  background: rgba(46, 160, 67, 0.45);
+  background: #2fd42f;
+  color: var(--color-text-primary);
 }
 /* Gutter hover preview — the block a click would toggle. Brighter than
    .sel so the preview reads as "about to change". */
@@ -1439,7 +1441,9 @@ body.resizing-col * {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: color-mix(in srgb, var(--color-text-tertiary) 8%, transparent);
+  /* A not-fully-ticked block's band is a clearly visible light grey; a
+     fully-ticked one goes solid blue (below). */
+  background: color-mix(in srgb, var(--color-text-tertiary) 22%, transparent);
 }
 /* The block's tick in the middle band — one at the top of every changed
    block, marking it as a unit (the band's click toggles both sides). */
