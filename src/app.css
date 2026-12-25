@@ -1415,11 +1415,11 @@ body.resizing-col * {
   background: rgba(46, 160, 67, 0.14);
 }
 .diff-gcell-o.on {
-  background: #ff3b30;
+  background: #d13438;
   color: var(--color-text-primary);
 }
 .diff-gcell-n.on {
-  background: #2fd42f;
+  background: #2ea043;
   color: var(--color-text-primary);
 }
 /* Gutter hover preview — the block a click would toggle. Brighter than
