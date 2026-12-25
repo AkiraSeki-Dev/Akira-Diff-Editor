@@ -1,6 +1,6 @@
 use serde::Serialize;
 use tauri::menu::{Menu, MenuItem};
-use tauri::tray::{TrayIconBuilder, TrayIconEvent};
+use tauri::tray::{MouseButton, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, WindowEvent};
 
 // Submodules are filled in as their phase lands. Commands from them are
@@ -76,7 +76,15 @@ pub fn run() {
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click { .. } = event {
+                    // Left click only. A right click is handled natively:
+                    // the tray shows the menu via TrackPopupMenu, which
+                    // runs a nested loop — if we show/focus the main
+                    // window here first, we steal the foreground and the
+                    // menu is dismissed before the user sees it.
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left, ..
+                    } = event
+                    {
                         if let Some(w) = tray.app_handle().get_webview_window("main") {
                             let _ = w.show();
                             let _ = w.unminimize();
