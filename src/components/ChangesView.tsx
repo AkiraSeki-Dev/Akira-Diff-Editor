@@ -4,7 +4,7 @@ import { useAppStore } from "../store/useAppStore";
 import { git } from "../lib/git";
 import type { ChangedFile } from "../lib/git";
 import { svn } from "../lib/svn";
-import { ai } from "../lib/ai";
+import { ai, ticketUrl } from "../lib/ai";
 
 interface Props {
   repo: RepoT;
@@ -289,16 +289,13 @@ export default function ChangesView({ repo, onRefresh }: Props) {
       return;
     }
     const desc = description.trim();
-    // Optional JIRA ticket: appended as its own trailing line (Enfusion
-    // commit rules) — unless a generated body already carries the URL.
-    const t = ticket.trim().toUpperCase();
-    const ticketUrl = /^[A-Z][A-Z0-9]*-\d+$/.test(t)
-      ? `https://jira.bistudio.com/browse/${t}`
-      : null;
-    let fullMessage = desc ? `${summary.trim()}\n\n${desc}` : summary.trim();
-    if (ticketUrl && !fullMessage.includes(ticketUrl)) {
-      fullMessage += `\n\n${ticketUrl}`;
-    }
+    // Optional JIRA ticket: same line, space-separated (the game's one-line
+    // convention) — unless the generated summary already carries the URL.
+    const tUrl = ticketUrl(ticket);
+    const s = summary.trim();
+    const firstLine =
+      tUrl && !s.includes(tUrl) ? `${s} ${tUrl}` : s;
+    const fullMessage = desc ? `${firstLine}\n\n${desc}` : firstLine;
     // Line-level selection from the diff gutter: what's ticked is what
     // gets committed. `content` is the exact file text to stage.
     const partial = lineSel && lineSel.content != null ? lineSel : null;
@@ -407,7 +404,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
       );
       const text = await ai.generate(
         useAppStore.getState().aiBaseUrl,
-        ticket.trim(),
+        ticketUrl(ticket),
         files
       );
       // First line = subject (summary), the rest = body (description).
@@ -564,7 +561,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
             onChange={(e) => setTicket(e.target.value)}
             spellCheck={false}
             placeholder="JIRA ticket (optional)"
-            title="Appended as a jira.bistudio.com link line, Enfusion style"
+            title="e.g. A4-7343 or a full URL — appended to the message, Jira Cloud for plain ids"
           />
           <div className="commit-panel-actions">
             <button

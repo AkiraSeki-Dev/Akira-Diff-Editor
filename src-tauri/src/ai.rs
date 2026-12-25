@@ -113,26 +113,36 @@ fn truncate(s: &str, cap: usize) -> String {
 }
 
 /// Build the (system, user) prompt pair. The system prompt carries the
-/// Enfusion commit rules — same conventions as the company
-/// commit-message skill: Fixed:/Added:/Changed:/Tweaked:/Removed:
-/// prefixes, 50-char subject, JIRA link last.
+/// game's commit-message convention: one line shaped like
+/// `Fixed: Prefab - Bunker_vz37 material inheritances … <ticket URL>`.
+/// `ticket` is already a full URL (or empty).
 fn build_prompt(ticket: &str, files: &[FileDiff]) -> (String, String) {
     let mut system = String::from(
-        "You write commit messages for the Enfusion game engine. Rules:\n\
-         - Start the subject with one or more of the prefixes: Fixed:, Added:, \
-         Changed:, Tweaked:, Removed: — capitalize the first word after the prefix\n\
-         - Subject: at most 50 characters, no trailing period, describe what and \
-         why (not how)\n\
-         - Optional longer body: blank line after the subject, lines under 70 \
-         characters, first word capitalized\n",
+        "You write commit messages for the Arma 4 game repository. The \
+         message is ONE line with this exact shape:\n\
+         <Prefix>: <Category> - <Main name> <short description>[ <ticket URL>]\n\
+         Rules:\n\
+         - Prefix: exactly one of Fixed, Added, Updated, Removed, Tweaked \
+         (followed by a colon), capitalized\n\
+         - Category: the asset type of the changed file(s) — Prefab, Asset, \
+         Animation, Material, Model, Script, etc. For several files, pick the \
+         dominant one\n\
+         - Main name: the main prefab/asset name — strip the file extension \
+         (.et etc.) and any variant suffixes so only the base name remains\n\
+         - Description: concise what/why, no trailing period\n",
     );
     if !ticket.is_empty() {
         system.push_str(&format!(
-            "- End with the JIRA link on its own line after a blank line: \
-             https://jira.bistudio.com/browse/{ticket}\n"
+            "- End the line with this ticket URL, space-separated: {ticket}\n"
         ));
     }
-    system.push_str("Reply with the commit message text only — no quotes, no commentary.");
+    system.push_str(
+        "Example: Fixed: Prefab - Bunker_vz37 material inheritances and wrong \
+         nested prefab on sockets \
+         https://jiracloud-bistudio.atlassian.net/browse/A4-7343\n\
+         Reply with the single-line commit message only — no quotes, no \
+         commentary, no line breaks.",
+    );
 
     let mut user = String::from("Changed files:");
     let mut total = 0;
@@ -169,7 +179,7 @@ fn generate_sync(base_url: String, ticket: String, files: Vec<FileDiff>) -> Resu
         "No ai.bistudio.com API key stored — add it in Settings → AI".to_string()
     })?;
 
-    let ticket = ticket.trim().to_uppercase();
+    let ticket = ticket.trim().to_string();
     let (system, user) = build_prompt(&ticket, &files);
 
     let url = format!(
