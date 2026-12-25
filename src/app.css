@@ -753,6 +753,15 @@
 .linked-chip:hover {
   border-color: var(--color-border-secondary, var(--color-accent));
 }
+.linked-chip-label {
+  align-self: center;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-tertiary);
+  margin-right: 2px;
+}
 .linked-chip.active {
   border-color: var(--color-accent);
   color: var(--color-text-primary);

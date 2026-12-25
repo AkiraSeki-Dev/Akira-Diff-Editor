@@ -22,6 +22,36 @@ function linkedCategory(summary: string): string {
   return norm || "Other";
 }
 
+/** "Done-ish" statuses — the "Open" filter preset hides these so the
+    list isn't a wall of already-finished tickets. */
+const DONE_STATUSES = new Set(["closed", "resolved", "done", "passed"]);
+
+// Canonical A4 workflow order for sorting the status chips.
+const STATUS_ORDER = [
+  "Backlog",
+  "To Do",
+  "Open",
+  "Under Investigation",
+  "In Progress",
+  "Active",
+  "Configuration",
+  "PRE-Alpha",
+  "Alpha",
+  "Alpha Candidate",
+  "Beta",
+  "Gold",
+  "Test Pending",
+  "In Test",
+  "Waiting for fix",
+  "Pending Approval",
+  "Blocked",
+  "Reopened",
+  "Resolved",
+  "Passed",
+  "Done",
+  "Closed",
+];
+
 /** "old => new" renames commit under the new name; show just the filename. */
 function baseName(p: string): string {
   const target = p.includes(" => ") ? p.split(" => ")[1] : p;
@@ -70,8 +100,11 @@ export default function ChangesView({ repo, onRefresh }: Props) {
   /** The ticket's "Linked work items" (Jira's panel) — grouped by the
       asset type each one is about. null = nothing to show yet. */
   const [ticketLinked, setTicketLinked] = useState<JiraLinkedItem[] | null>(null);
-  /** Active group filter chip; null = all. */
+  /** Active asset group chip; null = all. */
   const [linkedFilter, setLinkedFilter] = useState<string | null>(null);
+  /** Active status chip: "all" | "open" (preset, hides done-ish) | a
+      status name. Defaults to "open" so the list isn't a wall of Closed. */
+  const [linkedStatus, setLinkedStatus] = useState<string>("open");
   /** True when a Jira Cloud email + token is stored in Credential Manager. */
   const [jiraCreds, setJiraCreds] = useState(false);
   const [generating, setGenerating] = useState(false);
@@ -171,6 +204,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
   useEffect(() => {
     setTicketLinked(null);
     setLinkedFilter(null);
+    setLinkedStatus("open");
     const key = ticketIssue?.key;
     if (!key) return;
     const id = ++linkedReq.current;
@@ -185,7 +219,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
       });
   }, [ticketIssue?.key]);
 
-  // Group chips, biggest group first; then the filtered rows.
+  // Group chips, biggest group first; status chips in workflow order.
   const linkedCategories = useMemo(() => {
     if (!ticketLinked) return [];
     const counts = new Map<string, number>();
@@ -197,9 +231,28 @@ export default function ChangesView({ repo, onRefresh }: Props) {
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
       .map(([c]) => c);
   }, [ticketLinked]);
+  const linkedStatuses = useMemo(() => {
+    if (!ticketLinked) return [];
+    const present = new Set(ticketLinked.map((it) => it.status).filter(Boolean));
+    const rank = (s: string) => {
+      const i = STATUS_ORDER.indexOf(s);
+      return i === -1 ? 999 : i;
+    };
+    return [...present].sort(
+      (a, b) => rank(a) - rank(b) || a.localeCompare(b)
+    );
+  }, [ticketLinked]);
+  const passesLinkedStatus = (status: string) =>
+    linkedStatus === "all" ||
+    (linkedStatus === "open"
+      ? !DONE_STATUSES.has(status.toLowerCase())
+      : status === linkedStatus);
   const linkedVisible =
     ticketLinked?.filter(
-      (it) => linkedFilter === null || linkedCategory(it.summary) === linkedFilter
+      (it) =>
+        (linkedFilter === null ||
+          linkedCategory(it.summary) === linkedFilter) &&
+        passesLinkedStatus(it.status)
     ) ?? [];
 
   // Close the row context menu on any click / Escape / window blur.
@@ -752,6 +805,33 @@ export default function ChangesView({ repo, onRefresh }: Props) {
                     onClick={() => setLinkedFilter(c)}
                   >
                     {c}
+                  </button>
+                ))}
+              </div>
+              <div className="linked-chips">
+                <span className="linked-chip-label">status</span>
+                <button
+                  className={"linked-chip" + (linkedStatus === "all" ? " active" : "")}
+                  onClick={() => setLinkedStatus("all")}
+                >
+                  All
+                </button>
+                <button
+                  className={
+                    "linked-chip" + (linkedStatus === "open" ? " active" : "")
+                  }
+                  onClick={() => setLinkedStatus("open")}
+                  title="Hides Closed / Resolved / Done / Passed"
+                >
+                  Open
+                </button>
+                {linkedStatuses.map((s) => (
+                  <button
+                    key={s}
+                    className={"linked-chip" + (linkedStatus === s ? " active" : "")}
+                    onClick={() => setLinkedStatus(s)}
+                  >
+                    {s}
                   </button>
                 ))}
               </div>
