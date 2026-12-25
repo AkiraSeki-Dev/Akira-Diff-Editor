@@ -2279,10 +2279,20 @@ body.resizing-col * {
 
 /* ---------- Settings ---------- */
 
-.settings-tabs {
-  display: flex;
-  gap: 4px;
-  margin-bottom: 14px;
+/* Flat settings page: one small-caps heading per section (Account /
+   Theme / Window), no tabs — the tray's Account/Theme entries scroll
+   straight to their section. */
+.settings-section-title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+  margin: 18px 0 8px;
+  scroll-margin-top: 8px;
+}
+.settings-section-title:first-child {
+  margin-top: 0;
 }
 .settings-body {
   display: flex;
@@ -2299,9 +2309,6 @@ body.resizing-col * {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid var(--color-border);
   font-size: 13px;
   color: var(--color-text-primary);
   cursor: pointer;

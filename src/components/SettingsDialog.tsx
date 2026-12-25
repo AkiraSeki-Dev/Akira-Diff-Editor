@@ -20,30 +20,36 @@ interface GitHubUser {
 
 export default function SettingsDialog() {
   const open = useAppStore((s) => s.settingsOpen);
-  const tab = useAppStore((s) => s.settingsTab);
+  const target = useAppStore((s) => s.settingsTab);
   const close = useAppStore((s) => s.closeSettings);
   const hideToTray = useAppStore((s) => s.hideToTray);
   const setHideToTrayPref = useAppStore((s) => s.setHideToTrayPref);
+
+  // One flat page instead of tabs; a "target" (from the tray's Account /
+  // Theme items, or the sidebar gear) scrolls to that section.
+  useEffect(() => {
+    if (!open) return;
+    const el = document.getElementById(
+      target === "theme" ? "settings-theme" : "settings-account"
+    );
+    el?.scrollIntoView({ block: "start" });
+  }, [open, target]);
 
   if (!open) return null;
 
   return (
     <Modal title="Settings" onClose={close}>
-        <div className="settings-tabs">
-          <button
-            className={`tab ${tab === "account" ? "active" : ""}`}
-            onClick={() => useAppStore.setState({ settingsTab: "account" })}
-          >
-            Account
-          </button>
-          <button
-            className={`tab ${tab === "theme" ? "active" : ""}`}
-            onClick={() => useAppStore.setState({ settingsTab: "theme" })}
-          >
-            Theme
-          </button>
+        <div id="settings-account" className="settings-section-title">
+          Account
         </div>
-        {tab === "account" ? <AccountTab /> : <ThemeTab />}
+        <AccountTab />
+        <div id="settings-theme" className="settings-section-title">
+          Theme
+        </div>
+        <ThemeTab />
+        <div id="settings-window" className="settings-section-title">
+          Window
+        </div>
         <label className="settings-check">
           <input
             type="checkbox"
