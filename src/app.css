@@ -1387,21 +1387,24 @@ body.resizing-col * {
   display: flex;
   height: 20px;
 }
+/* Number cells: the tick sits in a fixed left column and the number in a
+   fixed right column (space-between), so ticks and numbers each line up
+   in clean, evenly spaced columns like GitHub Desktop's gutter. */
 .diff-gcell {
   flex: 1;
   min-width: 0;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 3px;
+  justify-content: space-between;
+  gap: 6px;
+  padding-left: 6px;
   padding-right: 6px;
   color: var(--color-text-tertiary);
   white-space: nowrap;
 }
 .diff-gcell-n {
-  justify-content: flex-start;
-  padding-right: 0;
   padding-left: 6px;
+  padding-right: 6px;
 }
 .diff-gutter-bar .diff-gcell {
   justify-content: center;
