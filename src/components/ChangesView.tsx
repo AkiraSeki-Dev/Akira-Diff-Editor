@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Repo as RepoT } from "../store/useAppStore";
 import { useAppStore } from "../store/useAppStore";
 import { git } from "../lib/git";
@@ -6,11 +6,20 @@ import type { ChangedFile } from "../lib/git";
 import { svn } from "../lib/svn";
 import { ai, ticketUrl } from "../lib/ai";
 import { jira, ticketKey } from "../lib/jira";
-import type { JiraIssue } from "../lib/jira";
+import type { JiraIssue, JiraLinkedItem } from "../lib/jira";
 
 interface Props {
   repo: RepoT;
   onRefresh: () => void;
+}
+
+/** Group a linked ticket by what asset it's about: the first segment of
+    its summary ("Config Phase 3: …" → Config, "Vehicle – AH1F – …" →
+    Vehicle, "Audio: Vehicles: …" → Audio). */
+function linkedCategory(summary: string): string {
+  const head = summary.split(/[:–-]/)[0].trim();
+  const norm = head.replace(/phase\s*\d+/gi, "").replace(/\s+/g, " ").trim();
+  return norm || "Other";
 }
 
 /** "old => new" renames commit under the new name; show just the filename. */
@@ -54,6 +63,11 @@ export default function ChangesView({ repo, onRefresh }: Props) {
       input and fed to the LLM as context for Generate. */
   const [ticketIssue, setTicketIssue] = useState<JiraIssue | null>(null);
   const [ticketIssueErr, setTicketIssueErr] = useState<string | null>(null);
+  /** The ticket's "Linked work items" (Jira's panel) — grouped by the
+      asset type each one is about. null = nothing to show yet. */
+  const [ticketLinked, setTicketLinked] = useState<JiraLinkedItem[] | null>(null);
+  /** Active group filter chip; null = all. */
+  const [linkedFilter, setLinkedFilter] = useState<string | null>(null);
   /** True when a Jira Cloud email + token is stored in Credential Manager. */
   const [jiraCreds, setJiraCreds] = useState(false);
   const [generating, setGenerating] = useState(false);
@@ -121,6 +135,44 @@ export default function ChangesView({ repo, onRefresh }: Props) {
     }, 450);
     return () => clearTimeout(t);
   }, [ticket, jiraCreds]);
+
+  // Once a ticket resolves, pull its linked work items — the sub-assets
+  // (Config phases, Audio, Art…) and bugs it's tied to, like Jira's
+  // "Linked work items" panel.
+  const linkedReq = useRef(0);
+  useEffect(() => {
+    setTicketLinked(null);
+    setLinkedFilter(null);
+    const key = ticketIssue?.key;
+    if (!key) return;
+    const id = ++linkedReq.current;
+    jira
+      .linked(key)
+      .then((items) => {
+        if (linkedReq.current !== id) return;
+        setTicketLinked(items);
+      })
+      .catch(() => {
+        if (linkedReq.current === id) setTicketLinked([]);
+      });
+  }, [ticketIssue?.key]);
+
+  // Group chips, biggest group first; then the filtered rows.
+  const linkedCategories = useMemo(() => {
+    if (!ticketLinked) return [];
+    const counts = new Map<string, number>();
+    for (const it of ticketLinked) {
+      const c = linkedCategory(it.summary);
+      counts.set(c, (counts.get(c) ?? 0) + 1);
+    }
+    return [...counts.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([c]) => c);
+  }, [ticketLinked]);
+  const linkedVisible =
+    ticketLinked?.filter(
+      (it) => linkedFilter === null || linkedCategory(it.summary) === linkedFilter
+    ) ?? [];
 
   // Close the row context menu on any click / Escape / window blur.
   useEffect(() => {
@@ -633,6 +685,56 @@ export default function ChangesView({ repo, onRefresh }: Props) {
               </span>
             )}
           </div>
+          {ticketLinked !== null && ticketLinked.length > 0 && (
+            <div className="linked-box">
+              <div className="linked-chips">
+                <button
+                  className={
+                    "linked-chip" + (linkedFilter === null ? " active" : "")
+                  }
+                  onClick={() => setLinkedFilter(null)}
+                >
+                  All · {ticketLinked.length}
+                </button>
+                {linkedCategories.map((c) => (
+                  <button
+                    key={c}
+                    className={"linked-chip" + (linkedFilter === c ? " active" : "")}
+                    onClick={() => setLinkedFilter(c)}
+                  >
+                    {c}
+                  </button>
+                ))}
+              </div>
+              <div className="linked-list">
+                {linkedVisible.map((it) => (
+                  <div
+                    key={it.key}
+                    className="linked-row"
+                    title="Click to make this the commit ticket"
+                    onClick={() => setTicket(it.key)}
+                  >
+                    <span className="linked-rel">{it.relationship}</span>
+                    <span className="linked-key">{it.key}</span>
+                    <span className="linked-sum">{it.summary}</span>
+                    <span className="linked-status">{it.status}</span>
+                    <button
+                      className="linked-open"
+                      title="Open in browser"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void git.openUrl(
+                          `https://jiracloud-bistudio.atlassian.net/browse/${it.key}`
+                        );
+                      }}
+                    >
+                      ↗
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="commit-panel-actions">
             <button
               className="btn btn-ghost btn-sm commit-generate"

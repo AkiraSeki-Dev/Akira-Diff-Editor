@@ -6,6 +6,15 @@ export interface JiraIssue {
   description: string;
 }
 
+/** One row of a ticket's "Linked work items" (Jira's panel). */
+export interface JiraLinkedItem {
+  key: string;
+  summary: string;
+  relationship: string;
+  status: string;
+  priority: string;
+}
+
 /**
  * Extract the issue key from raw ticket input ("A4-7343" or a browse URL);
  * "" when it doesn't look like a Jira key.
@@ -27,4 +36,6 @@ export const jira = {
     invoke<void>("jira_cred_set", { email, token }),
   credClear: () => invoke<void>("jira_cred_clear"),
   issue: (key: string) => invoke<JiraIssue>("jira_issue", { key }),
+  linked: (key: string) =>
+    invoke<JiraLinkedItem[]>("jira_linked", { key }),
 };

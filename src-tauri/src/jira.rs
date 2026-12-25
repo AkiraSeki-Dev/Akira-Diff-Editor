@@ -122,6 +122,132 @@ fn issue_sync(key: &str) -> Result<JiraIssue, String> {
     })
 }
 
+/// One entry of a ticket's "Linked work items" list (Jira's panel):
+/// the other side of the link, the relationship as read from this
+/// ticket, and its status/priority for a quick at-a-glance read.
+#[derive(Serialize)]
+pub(crate) struct JiraLinkedItem {
+    pub key: String,
+    pub summary: String,
+    pub relationship: String,
+    pub status: String,
+    pub priority: String,
+}
+
+#[tauri::command]
+pub(crate) async fn jira_linked(key: String) -> Result<Vec<JiraLinkedItem>, String> {
+    let key = key.trim().to_uppercase();
+    crate::git::block(move || linked_sync(&key)).await
+}
+
+#[derive(Deserialize)]
+struct RawIssueFull {
+    fields: RawFullFields,
+}
+
+#[derive(Deserialize)]
+struct RawFullFields {
+    issuelinks: Option<Vec<RawLink>>,
+}
+
+#[derive(Deserialize)]
+struct RawLink {
+    #[serde(rename = "type")]
+    link_type: RawLinkType,
+    inward_issue: Option<RawLinked>,
+    outward_issue: Option<RawLinked>,
+}
+
+#[derive(Deserialize)]
+struct RawLinkType {
+    name: Option<String>,
+    inward: Option<String>,
+    outward: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RawLinked {
+    key: String,
+    fields: RawLinkedFields,
+}
+
+#[derive(Deserialize)]
+struct RawLinkedFields {
+    summary: Option<String>,
+    status: Option<RawName>,
+    priority: Option<RawName>,
+}
+
+#[derive(Deserialize)]
+struct RawName {
+    name: Option<String>,
+}
+
+fn linked_sync(key: &str) -> Result<Vec<JiraLinkedItem>, String> {
+    let (email, token) = cred_pair().map_err(|_| {
+        "No Jira Cloud credentials stored — add email + API token in Settings → AI"
+            .to_string()
+    })?;
+    let url = format!("{API}/issue/{key}?fields=summary,issuelinks,status,priority");
+    let resp = reqwest::blocking::Client::new()
+        .get(&url)
+        .basic_auth(email.as_str(), Some(token.as_str()))
+        .send()
+        .map_err(|e| format!("request to Jira failed: {e}"))?;
+    let status = resp.status();
+    let text = resp.text().map_err(|e| format!("reading response: {e}"))?;
+    if status.as_u16() == 404 {
+        return Err(format!("{key} not found"));
+    }
+    if status.as_u16() == 401 {
+        return Err("Jira rejected the credentials — check email + token in Settings → AI".into());
+    }
+    if !status.is_success() {
+        let tail: String = text.chars().take(160).collect();
+        return Err(format!("Jira error {status}: {tail}"));
+    }
+    let raw: RawIssueFull =
+        serde_json::from_str(&text).map_err(|e| format!("bad Jira response: {e}"))?;
+
+    // A pair can link both ways (relates-to shows twice) — dedupe by key,
+    // keeping the first relationship label seen.
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for link in raw.fields.issuelinks.unwrap_or_default() {
+        let name = link
+            .link_type
+            .name
+            .clone()
+            .unwrap_or_default();
+        let (other, relationship) = if let Some(i) = link.inward_issue {
+            (i, link.link_type.inward.unwrap_or(name))
+        } else if let Some(o) = link.outward_issue {
+            (o, link.link_type.outward.unwrap_or(name))
+        } else {
+            continue;
+        };
+        if other.key.eq_ignore_ascii_case(key) || !seen.insert(other.key.to_lowercase()) {
+            continue;
+        }
+        out.push(JiraLinkedItem {
+            key: other.key,
+            summary: other.fields.summary.unwrap_or_default(),
+            relationship,
+            status: other
+                .fields
+                .status
+                .and_then(|s| s.name)
+                .unwrap_or_default(),
+            priority: other
+                .fields
+                .priority
+                .and_then(|p| p.name)
+                .unwrap_or_default(),
+        });
+    }
+    Ok(out)
+}
+
 /// Flatten an ADF (Atlassian Document Format) tree to plain text: text
 /// nodes in document order, a newline after block-level elements.
 fn adf_text(v: &serde_json::Value, out: &mut String) {
