@@ -75,6 +75,10 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     appEditedRef.current = s;
     setAppEdited(s);
   };
+  // Pre-edit text of app-edited lines (line no -> text as it was before
+  // the in-app edit) — the "Revert edited line" target. No render depends
+  // on it, so a ref is enough.
+  const lineOrigRef = useRef<Map<number, string>>(new Map());
   const showToast = useAppStore((s) => s.showToast);
   const merge = useAppStore((s) => s.merge);
   // Bumped after a partial line-level commit — reloads the diff.
@@ -245,6 +249,11 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
       // Restore the edited-line dots parked in the store with the draft.
       setAppEditedBoth(
         new Set(useAppStore.getState().draftEdits[draftKey] ?? [])
+      );
+      lineOrigRef.current = new Map(
+        Object.entries(
+          useAppStore.getState().draftLineOrig[draftKey] ?? {}
+        ).map(([k, v]) => [Number(k), v])
       );
       gHovSig.current = "";
       setGHov(null);
@@ -936,10 +945,10 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
       previously recorded marks past the change so the dots keep pointing
       at the same content when lines are inserted or removed. */
   const onEdited = (u: ViewUpdate) => {
+    const os = u.startState.doc;
+    const st = u.state.doc;
     const rs: { of: number; ot: number; nf: number; nt: number }[] = [];
     u.changes.iterChangedRanges((f, t, oldF, oldT) => {
-      const os = u.startState.doc;
-      const st = u.state.doc;
       rs.push({
         of: os.lineAt(oldF).number,
         ot: os.lineAt(Math.min(oldT, os.length)).number,
@@ -960,6 +969,31 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     setAppEditedBoth(out);
     // Persist alongside the draft so the dots survive file/repo switches.
     useAppStore.getState().setDraftEdits(draftKey, [...out]);
+
+    // Pre-edit text: shift existing origins with the same remap, and
+    // capture the old text the first time a line is touched (positional
+    // pairing, same as the gutter rows).
+    const orig = new Map<number, string>();
+    for (const [ln, txt] of lineOrigRef.current) {
+      let x = ln;
+      for (const r of rs) {
+        if (x >= r.of && x <= r.ot) x = r.nf;
+        else if (x > r.ot) x += r.nt - r.nf + 1 - (r.ot - r.of + 1);
+      }
+      orig.set(x, txt);
+    }
+    for (const r of rs) {
+      const oldCount = r.ot - r.of + 1;
+      for (let k = 0; k < r.nt - r.nf + 1; k++) {
+        const nl = r.nf + k;
+        if (orig.has(nl) || k >= oldCount) continue;
+        orig.set(nl, os.line(r.of + k).text);
+      }
+    }
+    lineOrigRef.current = orig;
+    useAppStore
+      .getState()
+      .setDraftLineOrig(draftKey, Object.fromEntries(orig));
   };
   const onEditorDoc = (t: string) => {
     const countChanged = t.split("\n").length !== newText.split("\n").length;
@@ -1028,6 +1062,15 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     setCtxMenu(null);
   };
 
+  /** Restore a line to the text it had before the in-app edit. */
+  const revertEditedLine = (lineNo: number, text: string) => {
+    const view = cmViewRef.current;
+    if (!view) return;
+    const line = view.state.doc.line(lineNo);
+    view.dispatch({ changes: { from: line.from, to: line.to - 1, insert: text } });
+    setCtxMenu(null);
+  };
+
   const onRightContextMenu = (e: React.MouseEvent) => {
     if (commit) return;
     const view = cmViewRef.current;
@@ -1035,29 +1078,51 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
     if (pos == null) return;
     const lineNo = view.state.doc.lineAt(pos).number;
-    if (!addLines.has(lineNo)) return; // only changed (added) lines
-    const o = newRowToOld.get(lineNo);
-    if (o == null) return; // pure add, no opposite line to adopt
-    e.preventDefault();
     const line = view.state.doc.line(lineNo);
-    const off = pos - line.from;
-    const ranges = wordMap.n.get(lineNo);
-    const wi = ranges
-      ? ranges.findIndex(([s, en]) => off >= s && off < en)
-      : -1;
     const items: { label: string; run: () => void }[] = [];
-    if (wi >= 0)
+    // Revert to the pre-edit (on-disk) text, when we know it and the line
+    // still differs from it.
+    const oText = lineOrigRef.current.get(lineNo);
+    if (oText != null && oText !== line.text)
       items.push({
-        label: "Use left words",
-        run: () => useLeft(lineNo, o, wi),
+        label: "Revert edited line",
+        run: () => revertEditedLine(lineNo, oText),
       });
-    items.push({ label: "Use left line", run: () => useLeft(lineNo, o, null) });
-    setCtxMenu({
-      x: e.clientX,
-      y: e.clientY,
-      items,
-      word: wi >= 0 && ranges ? { line: lineNo, range: ranges[wi] } : null,
-    });
+    // Adopt the base side, when the line has an opposite line to take it
+    // from.
+    const o = addLines.has(lineNo) ? newRowToOld.get(lineNo) : undefined;
+    if (o != null) {
+      const off = pos - line.from;
+      const ranges = wordMap.n.get(lineNo);
+      const wi = ranges
+        ? ranges.findIndex(([s, en]) => off >= s && off < en)
+        : -1;
+      if (wi >= 0)
+        items.push({
+          label: "Use left words",
+          run: () => useLeft(lineNo, o, wi),
+        });
+      items.push({ label: "Use left line", run: () => useLeft(lineNo, o, null) });
+      if (wi >= 0 && ranges)
+        setCtxMenu({
+          x: e.clientX,
+          y: e.clientY,
+          items,
+          word: { line: lineNo, range: ranges[wi] },
+        });
+      else
+        setCtxMenu({
+          x: e.clientX,
+          y: e.clientY,
+          items,
+          word: null,
+        });
+      e.preventDefault();
+      return;
+    }
+    if (items.length === 0) return;
+    e.preventDefault();
+    setCtxMenu({ x: e.clientX, y: e.clientY, items, word: null });
   };
 
   // Close the context menu on any outside interaction or Escape.

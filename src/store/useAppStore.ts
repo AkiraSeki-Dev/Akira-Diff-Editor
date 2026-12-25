@@ -111,6 +111,13 @@ interface AppState {
    */
   draftEdits: Record<string, number[]>;
   setDraftEdits: (key: string, lines: number[]) => void;
+  /**
+   * Pre-edit text of app-edited lines, same `${repoPath}::${filePath}`
+   * key — the target of "Revert edited line" in the right-click menu.
+   * Cleared with the draft.
+   */
+  draftLineOrig: Record<string, Record<number, string>>;
+  setDraftLineOrig: (key: string, orig: Record<number, string>) => void;
   clearDraft: (key: string) => void;
   /**
    * Line-level commit selection for the open working-changes diff. The
@@ -220,6 +227,7 @@ export const useAppStore = create<AppState>((set) => ({
   dirtyFile: null,
   drafts: {},
   draftEdits: {},
+  draftLineOrig: {},
   lineSel: null,
   diffReloadNonce: 0,
   historyCommit: null,
@@ -337,14 +345,23 @@ export const useAppStore = create<AppState>((set) => ({
     set((s) => (s.drafts[key] === text ? {} : { drafts: { ...s.drafts, [key]: text } })),
   setDraftEdits: (key, lines) =>
     set((s) => ({ draftEdits: { ...s.draftEdits, [key]: lines } })),
+  setDraftLineOrig: (key, orig) =>
+    set((s) => ({ draftLineOrig: { ...s.draftLineOrig, [key]: orig } })),
   clearDraft: (key) =>
     set((s) => {
-      if (!(key in s.drafts) && !(key in s.draftEdits)) return {};
+      if (
+        !(key in s.drafts) &&
+        !(key in s.draftEdits) &&
+        !(key in s.draftLineOrig)
+      )
+        return {};
       const drafts = { ...s.drafts };
       delete drafts[key];
       const draftEdits = { ...s.draftEdits };
       delete draftEdits[key];
-      return { drafts, draftEdits };
+      const draftLineOrig = { ...s.draftLineOrig };
+      delete draftLineOrig[key];
+      return { drafts, draftEdits, draftLineOrig };
     }),
   setLineSel: (l) => set({ lineSel: l }),
   bumpDiffReload: () =>
