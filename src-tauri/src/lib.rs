@@ -1,7 +1,18 @@
 use serde::Serialize;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, WindowEvent};
+
+/// Whether closing the window hides to the tray (true, default) or exits
+/// the app (false). The frontend mirrors its persisted setting here on
+/// startup and whenever the user toggles it in Settings.
+static HIDE_TO_TRAY: AtomicBool = AtomicBool::new(true);
+
+#[tauri::command]
+fn set_hide_to_tray(hide: bool) {
+    HIDE_TO_TRAY.store(hide, Ordering::Relaxed);
+}
 
 // Submodules are filled in as their phase lands. Commands from them are
 // referenced explicitly in `generate_handler!` (no glob re-exports — the
@@ -37,39 +48,37 @@ pub fn run() {
         // Tray icon: closing the window hides the app instead of quitting
         // (unsaved drafts live in memory), so the tray is the reopen point.
         .setup(|app| {
-            let show = MenuItem::with_id(app, "show", "Show", true, None::<&str>)?;
-            let settings =
-                MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
+            let account =
+                MenuItem::with_id(app, "settings-account", "Account", true, None::<&str>)?;
+            let theme =
+                MenuItem::with_id(app, "settings-theme", "Theme", true, None::<&str>)?;
             let quit = MenuItem::with_id(
                 app,
                 "quit",
-                "Exit AKI diff editor",
+                "Exit AKI Diff Editor",
                 true,
                 None::<&str>,
             )?;
-            let menu = Menu::with_items(app, &[&show, &settings, &quit])?;
+            let menu = Menu::with_items(app, &[&account, &theme, &quit])?;
             TrayIconBuilder::new()
                 .icon(app.default_window_icon().cloned().unwrap())
                 .tooltip("AKIRA Github Desktop")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id().as_ref() {
-                    "show" => {
+                    // Both restore the window and open Settings on the
+                    // matching tab (the payload picks the tab).
+                    "settings-account" | "settings-theme" => {
                         if let Some(w) = app.get_webview_window("main") {
                             let _ = w.show();
                             let _ = w.unminimize();
                             let _ = w.set_focus();
-                            let _ = w.emit("app://tray-shown", ());
-                        }
-                    }
-                    "settings" => {
-                        if let Some(w) = app.get_webview_window("main") {
-                            let _ = w.show();
-                            let _ = w.unminimize();
-                            let _ = w.set_focus();
-                            // The frontend opens the dialog on this event;
-                            // the plain tray-shown toast would just be noise.
-                            let _ = w.emit("app://tray-settings", ());
+                            let tab = if event.id().as_ref() == "settings-theme" {
+                                "theme"
+                            } else {
+                                "account"
+                            };
+                            let _ = w.emit("app://tray-settings", tab);
                         }
                     }
                     "quit" => app.exit(0),
@@ -96,17 +105,21 @@ pub fn run() {
                 .build(app)?;
             Ok(())
         })
-        // Close (X / Alt-F4) = hide to tray, never quit. A real exit only
-        // comes from the tray's Quit item.
+        // Close (X / Alt-F4): by default hides to the tray (unsaved drafts
+        // live in memory); with the setting turned off it exits for real.
+        // A real exit also comes from the tray's Exit item or Settings.
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
-                let _ = window.hide();
-                api.prevent_close();
-                let _ = window.emit("app://tray-hidden", ());
+                if HIDE_TO_TRAY.load(Ordering::Relaxed) {
+                    let _ = window.hide();
+                    api.prevent_close();
+                    let _ = window.emit("app://tray-hidden", ());
+                }
             }
         })
         .invoke_handler(tauri::generate_handler![
             app_info,
+            set_hide_to_tray,
             git::repo_open,
             git::repo_remote_url,
             git::repo_delete_local,

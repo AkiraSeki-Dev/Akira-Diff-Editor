@@ -7,6 +7,7 @@ import {
 } from "@tauri-apps/plugin-notification";
 import { useAppStore } from "./store/useAppStore";
 import { deriveTheme } from "./lib/color";
+import { setHideToTray } from "./lib/app";
 import Sidebar from "./components/Sidebar";
 import Welcome from "./components/Welcome";
 import RepoView from "./components/RepoView";
@@ -57,11 +58,18 @@ export default function App() {
         .getState()
         .showToast("Restored from the tray — unsaved edits were kept.");
     });
-    // Tray right-click "Settings": the window is already surfaced by the
-    // backend, so just open the dialog (default tab).
-    const unSettings = listen("app://tray-settings", () => {
-      useAppStore.getState().openSettings("account");
+    // Tray menu "Account" / "Theme": the window is already surfaced by the
+    // backend (payload = the tab), so just open the dialog there.
+    const unSettings = listen<"account" | "theme">("app://tray-settings", (e) => {
+      useAppStore
+        .getState()
+        .openSettings(e.payload === "theme" ? "theme" : "account");
     });
+    // Mirror the persisted close behaviour into the backend, which makes
+    // the actual CloseRequested decision (hide-to-tray vs. exit).
+    void setHideToTray(useAppStore.getState().hideToTray).catch((e) =>
+      console.warn("set_hide_to_tray sync failed", e)
+    );
     return () => {
       void unHidden.then((f) => f());
       void unShown.then((f) => f());

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { exit } from "@tauri-apps/api/app";
 import { useAppStore, type Account } from "../store/useAppStore";
 import Modal from "./Modal";
 import { git, GITHUB_CLIENT_ID } from "../lib/git";
@@ -21,6 +22,8 @@ export default function SettingsDialog() {
   const open = useAppStore((s) => s.settingsOpen);
   const tab = useAppStore((s) => s.settingsTab);
   const close = useAppStore((s) => s.closeSettings);
+  const hideToTray = useAppStore((s) => s.hideToTray);
+  const setHideToTrayPref = useAppStore((s) => s.setHideToTrayPref);
 
   if (!open) return null;
 
@@ -41,7 +44,25 @@ export default function SettingsDialog() {
           </button>
         </div>
         {tab === "account" ? <AccountTab /> : <ThemeTab />}
+        <label className="settings-check">
+          <input
+            type="checkbox"
+            checked={hideToTray}
+            onChange={(e) => setHideToTrayPref(e.target.checked)}
+          />
+          <span>
+            Hide to the tray when the window is closed{" "}
+            <span className="settings-hint-inline">(off = exit the app)</span>
+          </span>
+        </label>
         <div className="modal-actions">
+          <button
+            className="btn btn-danger btn-sm"
+            style={{ marginRight: "auto" }}
+            onClick={() => void exit()}
+          >
+            Exit AKI Diff Editor
+          </button>
           <button className="btn btn-ghost" onClick={close}>
             Close
           </button>

@@ -7,6 +7,7 @@ import type {
   MergeStatus,
 } from "../lib/git";
 import { git } from "../lib/git";
+import { setHideToTray } from "../lib/app";
 
 /**
  * A repository entry in the sidebar.
@@ -66,6 +67,7 @@ export interface Theme {
 const LS_ACCOUNTS = "akira:accounts";
 const LS_ACTIVE_ACCOUNT = "akira:activeAccount";
 const LS_THEME = "akira:theme";
+const LS_HIDE_TO_TRAY = "akira:hideToTray";
 
 function loadJson<T>(key: string, fallback: T): T {
   try {
@@ -147,6 +149,8 @@ interface AppState {
   accounts: Account[];
   activeAccountId: string | null;
   theme: Theme | null;
+  /** Closing the window (X / Alt-F4) hides to the tray instead of exiting. */
+  hideToTray: boolean;
   settingsOpen: boolean;
   settingsTab: "account" | "theme";
 
@@ -154,6 +158,7 @@ interface AppState {
   switchAccount: (id: string) => void;
   removeAccount: (id: string) => void;
   setTheme: (t: Theme | null) => void;
+  setHideToTrayPref: (hide: boolean) => void;
   openSettings: (tab: "account" | "theme") => void;
   closeSettings: () => void;
 
@@ -245,6 +250,7 @@ export const useAppStore = create<AppState>((set) => ({
   accounts: loadJson<Account[]>(LS_ACCOUNTS, []),
   activeAccountId: loadJson<string | null>(LS_ACTIVE_ACCOUNT, null),
   theme: loadJson<Theme | null>(LS_THEME, null),
+  hideToTray: loadJson<boolean>(LS_HIDE_TO_TRAY, true),
   settingsOpen: false,
   settingsTab: "account",
 
@@ -278,6 +284,12 @@ export const useAppStore = create<AppState>((set) => ({
       localStorage.setItem(LS_THEME, JSON.stringify(t));
       return { theme: t };
     }),
+  setHideToTrayPref: (hide) => {
+    localStorage.setItem(LS_HIDE_TO_TRAY, JSON.stringify(hide));
+    set({ hideToTray: hide });
+    // Mirror into the backend, which makes the close decision.
+    void setHideToTray(hide).catch((e) => console.warn("set_hide_to_tray failed", e));
+  },
   openSettings: (tab) => set({ settingsOpen: true, settingsTab: tab }),
   closeSettings: () => set({ settingsOpen: false }),
 
