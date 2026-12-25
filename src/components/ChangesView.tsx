@@ -799,10 +799,11 @@ export default function ChangesView({ repo, onRefresh }: Props) {
         </div>
       ) : (
         <div className="commit-panel">
-          {/* Two lines tall — the same box size as the description. */}
+          {/* Three lines tall — long generated messages fit without a
+              scrollbar. */}
           <textarea
             className="commit-summary"
-            rows={2}
+            rows={3}
             value={summary}
             onChange={(e) => {
               setSummary(e.target.value);
