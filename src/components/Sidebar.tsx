@@ -10,6 +10,11 @@ import {
 import { git } from "../lib/git";
 import { svn } from "../lib/svn";
 import { startColResize } from "../lib/resize";
+import {
+  loadFolderMarks,
+  setFolderMark,
+  type FolderMarkMap,
+} from "../lib/folderMarks";
 import PromptDialog from "./PromptDialog";
 
 // Collapsed sidebar groups (localStorage, survives restarts).
@@ -86,6 +91,10 @@ export default function Sidebar() {
     y: number;
     name: string;
   } | null>(null);
+  // Bohemia / RHS marks per folder path.
+  const [folderMarks, setFolderMarks] = useState<FolderMarkMap>(
+    loadFolderMarks
+  );
   const [renameFolder, setRenameFolder] = useState<string | null>(null);
   const [deleteFolder, setDeleteFolder] = useState<string | null>(null);
   // Repos in the folder the delete dialog targets (incl. subfolders).
@@ -478,13 +487,20 @@ export default function Sidebar() {
           setCtxEmpty(null);
           setCtxGroup({
             x: Math.min(e.clientX, window.innerWidth - 190),
-            y: Math.min(e.clientY, window.innerHeight - 140),
+            y: Math.min(e.clientY, window.innerHeight - 230),
             name: node.path,
           });
         }}
       >
         <span className="repo-group-icon">≡</span>
         <span className="repo-group-name">{node.name}</span>
+        {folderMarks[node.path] && (
+          <span
+            className={`sb-folder-mark sb-folder-mark-${folderMarks[node.path]}`}
+          >
+            {folderMarks[node.path] === "bohemia" ? "Bohemia" : "RHS"}
+          </span>
+        )}
         <span
           className={`repo-group-caret${
             collapsed[node.path] ? " collapsed" : ""
@@ -813,6 +829,40 @@ export default function Sidebar() {
           >
             New subfolder…
           </button>
+          <div className="ctx-menu-sep" />
+          {folderMarks[ctxGroup.name] !== "bohemia" && (
+            <button
+              className="ctx-menu-item"
+              onClick={() => {
+                setFolderMarks(setFolderMark(ctxGroup.name, "bohemia"));
+                setCtxGroup(null);
+              }}
+            >
+              Mark as Bohemia
+            </button>
+          )}
+          {folderMarks[ctxGroup.name] !== "rhs" && (
+            <button
+              className="ctx-menu-item"
+              onClick={() => {
+                setFolderMarks(setFolderMark(ctxGroup.name, "rhs"));
+                setCtxGroup(null);
+              }}
+            >
+              Mark as RHS
+            </button>
+          )}
+          {folderMarks[ctxGroup.name] && (
+            <button
+              className="ctx-menu-item"
+              onClick={() => {
+                setFolderMarks(setFolderMark(ctxGroup.name, null));
+                setCtxGroup(null);
+              }}
+            >
+              Clear mark
+            </button>
+          )}
           <div className="ctx-menu-sep" />
           <button
             className="ctx-menu-item"

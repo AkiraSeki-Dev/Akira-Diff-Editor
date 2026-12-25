@@ -64,13 +64,16 @@ export function hslToHex(h: number, s: number, l: number): string {
 export const DEFAULT_THEME = { base: "#101010", accent: "#ff2200" };
 
 /**
- * Derive the full token set from a base + accent hex pair.
- * Surfaces/text are stepped in lightness from the base; hover/active
- * are stepped in lightness from the accent.
+ * Derive the full token set from a base + accent hex pair (plus optional
+ * Bohemia / RHS mark colours). Surfaces/text are stepped in lightness
+ * from the base; hover/active are stepped in lightness from the accent.
+ * Marks default to the accent (Bohemia) and a neutral from the base (RHS).
  */
 export function deriveTheme(
   base: string,
-  accent: string
+  accent: string,
+  markBohemia?: string,
+  markRhs?: string
 ): Record<string, string> {
   const [bh, bs, bl] = hexToHsl(base);
   const [ah, as, al] = hexToHsl(accent);
@@ -88,5 +91,7 @@ export function deriveTheme(
     // Logo red is #FF0000 (hue 0°). hue-rotate only shifts saturated
     // pixels, so white parts of the logo stay white.
     "--logo-hue": `${ah.toFixed(2)}deg`,
+    "--mark-bohemia": markBohemia ?? accent,
+    "--mark-rhs": markRhs ?? hslToHex(bh, bs, Math.min(70, bl + 45)),
   };
 }

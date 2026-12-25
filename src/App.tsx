@@ -89,7 +89,9 @@ export default function App() {
   useEffect(() => {
     const root = document.documentElement;
     if (theme) {
-      for (const [k, v] of Object.entries(deriveTheme(theme.base, theme.accent)))
+      for (const [k, v] of Object.entries(
+        deriveTheme(theme.base, theme.accent, theme.markBohemia, theme.markRhs)
+      ))
         root.style.setProperty(k, v);
     } else {
       const vars = Object.keys(

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { exit } from "@tauri-apps/api/app";
-import { useAppStore, type Account } from "../store/useAppStore";
+import { useAppStore, type Account, type Theme } from "../store/useAppStore";
 import { ai } from "../lib/ai";
 import { jira } from "../lib/jira";
 import Modal from "./Modal";
@@ -307,36 +307,78 @@ function ThemeTab() {
   const showToast = useAppStore((s) => s.showToast);
 
   // Drafts hold whatever the user is typing; the theme only updates when
-  // both values are valid hex, so mid-typing states don't get clobbered.
+  // the required values are valid hex, so mid-typing states don't get
+  // clobbered. Mark colours are optional (empty = derived default).
   const [baseDraft, setBaseDraft] = useState(theme?.base ?? DEFAULT_THEME.base);
   const [accentDraft, setAccentDraft] = useState(theme?.accent ?? DEFAULT_THEME.accent);
+  const [bohemiaDraft, setBohemiaDraft] = useState(theme?.markBohemia ?? "");
+  const [rhsDraft, setRhsDraft] = useState(theme?.markRhs ?? "");
 
   useEffect(() => {
     setBaseDraft(theme?.base ?? DEFAULT_THEME.base);
     setAccentDraft(theme?.accent ?? DEFAULT_THEME.accent);
+    setBohemiaDraft(theme?.markBohemia ?? "");
+    setRhsDraft(theme?.markRhs ?? "");
   }, [theme]);
-
-  const apply = (nextBase: string, nextAccent: string) => {
-    if (!isValidHex(nextBase) || !isValidHex(nextAccent)) return;
-    const vars = deriveTheme(nextBase, nextAccent);
-    const root = document.documentElement;
-    for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v);
-    setTheme({ base: nextBase, accent: nextAccent });
-  };
 
   // Tolerate a missing leading "#": "ff2200" becomes "#ff2200".
   const normalize = (v: string) =>
     /^([0-9a-fA-F]{6})$/.test(v) ? `#${v.toLowerCase()}` : v;
+  const markOrUndef = (v: string) => (isValidHex(v) ? v : undefined);
+  const baseAccentOk = () => isValidHex(baseDraft) && isValidHex(accentDraft);
+
+  const apply = (
+    base: string,
+    accent: string,
+    bohemia: string,
+    rhs: string
+  ) => {
+    if (!isValidHex(base) || !isValidHex(accent)) return;
+    const mb = markOrUndef(bohemia);
+    const mr = markOrUndef(rhs);
+    const vars = deriveTheme(base, accent, mb, mr);
+    const root = document.documentElement;
+    for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v);
+    const t: Theme = { base, accent };
+    if (mb) t.markBohemia = mb;
+    if (mr) t.markRhs = mr;
+    setTheme(t);
+  };
 
   const onBase = (v: string) => {
     const n = normalize(v);
     setBaseDraft(n);
-    if (isValidHex(n) && isValidHex(accentDraft)) apply(n, accentDraft);
+    if (isValidHex(n) && isValidHex(accentDraft)) apply(n, accentDraft, bohemiaDraft, rhsDraft);
   };
   const onAccent = (v: string) => {
     const n = normalize(v);
     setAccentDraft(n);
-    if (isValidHex(baseDraft) && isValidHex(n)) apply(baseDraft, n);
+    if (isValidHex(baseDraft) && isValidHex(n)) apply(baseDraft, n, bohemiaDraft, rhsDraft);
+  };
+  const onBohemia = (v: string) => {
+    const n = normalize(v);
+    setBohemiaDraft(n);
+    if (baseAccentOk() && isValidHex(n)) apply(baseDraft, accentDraft, n, rhsDraft);
+  };
+  const onRhs = (v: string) => {
+    const n = normalize(v);
+    setRhsDraft(n);
+    if (baseAccentOk() && isValidHex(n)) apply(baseDraft, accentDraft, bohemiaDraft, n);
+  };
+  // Blurring a mark field with an empty/invalid value reverts it to the
+  // derived default (clears the stored override).
+  const onBlurMark = (which: "bohemia" | "rhs") => {
+    if (!baseAccentOk()) return;
+    const draft = which === "bohemia" ? bohemiaDraft : rhsDraft;
+    if (isValidHex(draft)) return;
+    if (which === "bohemia") setBohemiaDraft("");
+    else setRhsDraft("");
+    apply(
+      baseDraft,
+      accentDraft,
+      which === "bohemia" ? "" : bohemiaDraft,
+      which === "rhs" ? "" : rhsDraft
+    );
   };
 
   const reset = () => {
@@ -349,70 +391,101 @@ function ThemeTab() {
 
   // Swatch click → in-app picker panel anchored to the swatch.
   const [picker, setPicker] = useState<{
-    which: "base" | "accent";
+    which: "base" | "accent" | "bohemia" | "rhs";
     x: number;
     y: number;
   } | null>(null);
-  const anchorPicker = (which: "base" | "accent") => (e: React.MouseEvent) => {
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    setPicker({ which, x: r.left, y: r.bottom + 6 });
+  const anchorPicker =
+    (which: "base" | "accent" | "bohemia" | "rhs") => (e: React.MouseEvent) => {
+      const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+      setPicker({ which, x: r.left, y: r.bottom + 6 });
+    };
+  const cssVar = (name: string) =>
+    getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const pickerInitial = (() => {
+    if (!picker) return DEFAULT_THEME.base;
+    switch (picker.which) {
+      case "base":
+        return isValidHex(baseDraft) ? baseDraft : DEFAULT_THEME.base;
+      case "accent":
+        return isValidHex(accentDraft) ? accentDraft : DEFAULT_THEME.accent;
+      case "bohemia":
+        return isValidHex(bohemiaDraft) ? bohemiaDraft : cssVar("--mark-bohemia") || DEFAULT_THEME.accent;
+      case "rhs":
+        return isValidHex(rhsDraft) ? rhsDraft : cssVar("--mark-rhs") || DEFAULT_THEME.accent;
+    }
+  })();
+  const onPick = (hex: string) => {
+    if (!picker) return;
+    if (picker.which === "base") onBase(hex);
+    else if (picker.which === "accent") onAccent(hex);
+    else if (picker.which === "bohemia") onBohemia(hex);
+    else onRhs(hex);
+    setPicker(null);
   };
-  const pickerInitial =
-    picker?.which === "base"
-      ? isValidHex(baseDraft)
-        ? baseDraft
-        : DEFAULT_THEME.base
-      : isValidHex(accentDraft)
-        ? accentDraft
-        : DEFAULT_THEME.accent;
+
+  // A colour field: swatch (opens the picker) + hex input.
+  const colorField = (
+    label: string,
+    which: "base" | "accent" | "bohemia" | "rhs",
+    draft: string,
+    onChange: (v: string) => void,
+    onBlur?: () => void,
+    placeholder = ""
+  ) => (
+    <div>
+      <label className="field-label">{label}</label>
+      <div className="theme-input-wrap">
+        <span
+          className="color-swatch"
+          title="Pick a color"
+          onClick={anchorPicker(which)}
+          style={{ background: isValidHex(draft) ? draft : "transparent" }}
+        />
+        <input
+          className="text-input"
+          value={draft}
+          spellCheck={false}
+          onChange={(e) => onChange(e.target.value)}
+          onBlur={onBlur}
+          placeholder={placeholder}
+        />
+      </div>
+    </div>
+  );
 
   return (
     <div className="settings-body">
       <div className="theme-row">
-        <div>
-          <label className="field-label">Base color</label>
-          <div className="theme-input-wrap">
-            <span
-              className="color-swatch"
-              title="Pick a color"
-              onClick={anchorPicker("base")}
-              style={{ background: isValidHex(baseDraft) ? baseDraft : "transparent" }}
-            />
-            <input
-              className="text-input"
-              value={baseDraft}
-              spellCheck={false}
-              onChange={(e) => onBase(e.target.value)}
-              onBlur={() =>
-                !isValidHex(baseDraft) &&
-                setBaseDraft(theme?.base ?? DEFAULT_THEME.base)
-              }
-              placeholder={DEFAULT_THEME.base}
-            />
-          </div>
-        </div>
-        <div>
-          <label className="field-label">Accent color</label>
-          <div className="theme-input-wrap">
-            <span
-              className="color-swatch"
-              title="Pick a color"
-              onClick={anchorPicker("accent")}
-              style={{ background: isValidHex(accentDraft) ? accentDraft : "transparent" }}
-            />
-            <input
-              className="text-input"
-              value={accentDraft}
-              spellCheck={false}
-              onChange={(e) => onAccent(e.target.value)}
-              placeholder={DEFAULT_THEME.accent}
-            />
-          </div>
-        </div>
+        {colorField(
+          "Base color",
+          "base",
+          baseDraft,
+          onBase,
+          () =>
+            !isValidHex(baseDraft) &&
+            setBaseDraft(theme?.base ?? DEFAULT_THEME.base),
+          DEFAULT_THEME.base
+        )}
+        {colorField(
+          "Accent color",
+          "accent",
+          accentDraft,
+          onAccent,
+          () =>
+            !isValidHex(accentDraft) &&
+            setAccentDraft(theme?.accent ?? DEFAULT_THEME.accent),
+          DEFAULT_THEME.accent
+        )}
+      </div>
+      <div className="theme-row theme-row-marks">
+        {colorField("Bohemia mark", "bohemia", bohemiaDraft, onBohemia, () => onBlurMark("bohemia"), "auto")}
+        {colorField("RHS mark", "rhs", rhsDraft, onRhs, () => onBlurMark("rhs"), "auto")}
       </div>
       <div className="settings-hint">
         Enter a hex value (e.g. <code>#101010</code>). Surfaces, borders and
-        text are derived automatically. Applies live.
+        text are derived automatically. The mark colours tint the
+        Bohemia / RHS folder badges — leave blank for the default. Applies live.
       </div>
       <div>
         <button className="btn btn-ghost btn-sm" onClick={reset}>
@@ -424,11 +497,7 @@ function ThemeTab() {
           x={picker.x}
           y={picker.y}
           initial={pickerInitial}
-          onPick={(hex) => {
-            if (picker.which === "base") onBase(hex);
-            else onAccent(hex);
-            setPicker(null);
-          }}
+          onPick={onPick}
           onClose={() => setPicker(null)}
         />
       )}

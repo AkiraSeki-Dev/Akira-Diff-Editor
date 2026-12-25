@@ -61,6 +61,10 @@ export interface Account {
 export interface Theme {
   base: string;
   accent: string;
+  /** Optional override for the Bohemia folder-mark colour. */
+  markBohemia?: string;
+  /** Optional override for the RHS folder-mark colour. */
+  markRhs?: string;
 }
 
 const LS_ACCOUNTS = "akira:accounts";
