@@ -766,13 +766,9 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     }
   };
 
+  // No confirm popup — the button is only visible while there are unsaved
+  // edits, and its tooltip says exactly what it does.
   const revert = async () => {
-    if (
-      !window.confirm(
-        `Discard unsaved changes to ${path}? The file will be reloaded from disk.`
-      )
-    )
-      return;
     setDirty(false);
     setDirtyFile(null);
     load();
