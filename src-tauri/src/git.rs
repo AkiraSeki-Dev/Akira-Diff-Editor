@@ -916,22 +916,17 @@ fn repo_ref_file_sync(
 pub(crate) fn reveal_in_explorer(path: String) -> Result<(), String> {
     #[cfg(windows)]
     {
-        if path.contains(' ') {
-            // Explorer mis-parses /select when the path has spaces (it
-            // just opens Documents). Route through cmd so the quotes
-            // wrap the path, not the whole /select argument.
-            std::process::Command::new("cmd")
-                .args(["/d", "/c", &format!("explorer /select,\"{}\"", path)])
-                .spawn()
-                .map(|_| ())
-                .map_err(|e| format!("failed to open explorer: {e}"))
-        } else {
-            std::process::Command::new("explorer.exe")
-                .arg(format!("/select,{}", path))
-                .spawn()
-                .map(|_| ())
-                .map_err(|e| format!("failed to open explorer: {e}"))
-        }
+        // Explorer needs the path quoted when it has spaces. Pass
+        // /select,"path" as ONE argument: the CreateProcess escaping
+        // keeps the quotes around the path (not the whole argument),
+        // which is the form explorer requires. Routing this through
+        // cmd mangles the nested quotes and explorer falls back to the
+        // desktop.
+        std::process::Command::new("explorer.exe")
+            .arg(format!("/select,\"{}\"", path))
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("failed to open explorer: {e}"))
     }
     #[cfg(not(windows))]
     {
