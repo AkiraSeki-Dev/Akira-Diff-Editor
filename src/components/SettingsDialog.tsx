@@ -464,7 +464,11 @@ function AiTab() {
             type="password"
             value={keyDraft}
             spellCheck={false}
-            placeholder="ai.bistudio.com → Settings → Account → API Key"
+            placeholder={
+              keySet
+                ? "••••••••••••  (key stored)"
+                : "ai.bistudio.com → Settings → Account → API Key"
+            }
             onChange={(e) => setKeyDraft(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && void saveKey()}
           />
