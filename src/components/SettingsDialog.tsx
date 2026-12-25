@@ -434,6 +434,11 @@ function AiTab() {
       .credStatus()
       .then(setJiraSet)
       .catch(() => setJiraSet(false));
+    // The email isn't a secret — show the stored one in the field.
+    jira
+      .credEmail()
+      .then(setJiraEmail)
+      .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -470,7 +475,7 @@ function AiTab() {
     setBusy(true);
     try {
       await jira.credSet(jiraEmail, jiraToken);
-      setJiraEmail("");
+      // Keep the email visible; only the (secret) token draft clears.
       setJiraToken("");
       setJiraSet(true);
       showToast("Jira Cloud credentials saved");
@@ -485,6 +490,8 @@ function AiTab() {
     setBusy(true);
     try {
       await jira.credClear();
+      setJiraEmail("");
+      setJiraToken("");
       setJiraSet(false);
       showToast("Jira Cloud credentials removed");
     } catch (e) {

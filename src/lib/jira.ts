@@ -32,6 +32,8 @@ export function ticketKey(raw: string): string {
  */
 export const jira = {
   credStatus: () => invoke<boolean>("jira_cred_status"),
+  /** The stored Atlassian email (not a secret) — shown in the field. */
+  credEmail: () => invoke<string>("jira_cred_email"),
   credSet: (email: string, token: string) =>
     invoke<void>("jira_cred_set", { email, token }),
   credClear: () => invoke<void>("jira_cred_clear"),

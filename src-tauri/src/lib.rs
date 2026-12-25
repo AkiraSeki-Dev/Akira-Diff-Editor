@@ -196,6 +196,7 @@ pub fn run() {
             ai::ai_key_clear,
             ai::ai_generate_commit_message,
             jira::jira_cred_status,
+            jira::jira_cred_email,
             jira::jira_cred_set,
             jira::jira_cred_clear,
             jira::jira_issue,

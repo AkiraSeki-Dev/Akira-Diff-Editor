@@ -29,6 +29,14 @@ pub(crate) async fn jira_cred_status() -> Result<bool, String> {
     crate::git::block(|| Ok(cred_pair().is_ok())).await
 }
 
+/// The stored Atlassian email — not a secret, shown in the settings field
+/// so it reads as a filled-in account (only the token stays masked).
+#[tauri::command]
+pub(crate) async fn jira_cred_email() -> Result<String, String> {
+    crate::git::block(|| Ok(cred_pair().map(|(e, _)| e).unwrap_or_default()))
+        .await
+}
+
 #[tauri::command]
 pub(crate) async fn jira_cred_set(email: String, token: String) -> Result<(), String> {
     let email = email.trim().to_string();
