@@ -33,6 +33,7 @@ function verbFor(f: ChangedFile): string {
 export default function ChangesView({ repo, onRefresh }: Props) {
   const status = useAppStore((s) => s.status);
   const statusError = useAppStore((s) => s.statusError);
+  const selectedFile = useAppStore((s) => s.selectedFile);
   const setSelectedFile = useAppStore((s) => s.setSelectedFile);
   const dirtyFile = useAppStore((s) => s.dirtyFile);
   const lineSel = useAppStore((s) => s.lineSel);
@@ -117,6 +118,19 @@ export default function ChangesView({ repo, onRefresh }: Props) {
   // Unmerged files (U in either slot) are merge conflicts.
   const isConflict = (f: ChangedFile) =>
     f.indexStatus === "U" || f.worktreeStatus === "U";
+
+  // Opening a repo (or coming back to one): if nothing from this repo is
+  // selected — e.g. the selection still points at the previous repo's
+  // file — auto-select the first changed file so the diff is populated.
+  // A selection that still exists in the list is left alone.
+  useEffect(() => {
+    if (!status || files.length === 0) return;
+    if (selectedFile && files.some((f) => f.path === selectedFile)) return;
+    const first = files[0].path;
+    setSelectedFile(first);
+    setSel(new Set([first]));
+    setAnchor(first);
+  }, [repo.path, status, selectedFile, files, setSelectedFile]);
 
   // Filter box (top of the pane): case-insensitive path substring.
   const q = filter.trim().toLowerCase();
