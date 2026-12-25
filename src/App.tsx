@@ -1,5 +1,10 @@
 import { useEffect } from "react";
 import { listen } from "@tauri-apps/api/event";
+import {
+  isPermissionGranted,
+  requestPermission,
+  sendNotification,
+} from "@tauri-apps/plugin-notification";
 import { useAppStore } from "./store/useAppStore";
 import { deriveTheme } from "./lib/color";
 import Sidebar from "./components/Sidebar";
@@ -30,6 +35,31 @@ export default function App() {
     );
     return () => {
       void un.then((f) => f());
+    };
+  }, []);
+
+  // Closing the window hides the app to the tray (drafts stay alive), so
+  // a system notification is the only way to tell the user where it went.
+  useEffect(() => {
+    const unHidden = listen("app://tray-hidden", () => {
+      void (async () => {
+        const ok = await isPermissionGranted();
+        if (ok)
+          await sendNotification({
+            title: "AKIRA Github Desktop",
+            body: "Hidden to the tray — click its tray icon to reopen.",
+          });
+        else await requestPermission();
+      })().catch((e) => console.error("tray notification failed:", e));
+    });
+    const unShown = listen("app://tray-shown", () => {
+      useAppStore
+        .getState()
+        .showToast("Restored from the tray — unsaved edits were kept.");
+    });
+    return () => {
+      void unHidden.then((f) => f());
+      void unShown.then((f) => f());
     };
   }, []);
 
