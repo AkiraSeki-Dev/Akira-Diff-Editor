@@ -4,6 +4,7 @@ import { useAppStore, type Account } from "../store/useAppStore";
 import { ai } from "../lib/ai";
 import { jira } from "../lib/jira";
 import Modal from "./Modal";
+import ColorPicker from "./ColorPicker";
 import { git, GITHUB_CLIENT_ID } from "../lib/git";
 import {
   DEFAULT_THEME,
@@ -346,6 +347,25 @@ function ThemeTab() {
     showToast("Theme reset to default");
   };
 
+  // Swatch click → in-app picker panel anchored to the swatch.
+  const [picker, setPicker] = useState<{
+    which: "base" | "accent";
+    x: number;
+    y: number;
+  } | null>(null);
+  const anchorPicker = (which: "base" | "accent") => (e: React.MouseEvent) => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    setPicker({ which, x: r.left, y: r.bottom + 6 });
+  };
+  const pickerInitial =
+    picker?.which === "base"
+      ? isValidHex(baseDraft)
+        ? baseDraft
+        : DEFAULT_THEME.base
+      : isValidHex(accentDraft)
+        ? accentDraft
+        : DEFAULT_THEME.accent;
+
   return (
     <div className="settings-body">
       <div className="theme-row">
@@ -354,6 +374,8 @@ function ThemeTab() {
           <div className="theme-input-wrap">
             <span
               className="color-swatch"
+              title="Pick a color"
+              onClick={anchorPicker("base")}
               style={{ background: isValidHex(baseDraft) ? baseDraft : "transparent" }}
             />
             <input
@@ -374,6 +396,8 @@ function ThemeTab() {
           <div className="theme-input-wrap">
             <span
               className="color-swatch"
+              title="Pick a color"
+              onClick={anchorPicker("accent")}
               style={{ background: isValidHex(accentDraft) ? accentDraft : "transparent" }}
             />
             <input
@@ -395,6 +419,19 @@ function ThemeTab() {
           Reset to default
         </button>
       </div>
+      {picker && (
+        <ColorPicker
+          x={picker.x}
+          y={picker.y}
+          initial={pickerInitial}
+          onPick={(hex) => {
+            if (picker.which === "base") onBase(hex);
+            else onAccent(hex);
+            setPicker(null);
+          }}
+          onClose={() => setPicker(null)}
+        />
+      )}
     </div>
   );
 }

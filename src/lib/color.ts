@@ -31,7 +31,8 @@ export function hexToHsl(hex: string): [number, number, number] {
   return [h * 360, s * 100, l * 100];
 }
 
-export function hslToHex(h: number, s: number, l: number): string {
+/** HSL (h 0-360, s/l 0-100) → 0-255 RGB channels. */
+export function hslToRgb(h: number, s: number, l: number): [number, number, number] {
   h = ((h % 360) + 360) % 360;
   s = Math.min(100, Math.max(0, s)) / 100;
   l = Math.min(100, Math.max(0, l)) / 100;
@@ -47,10 +48,16 @@ export function hslToHex(h: number, s: number, l: number): string {
   else if (h < 240) [r, g, b] = [0, x, c];
   else if (h < 300) [r, g, b] = [x, 0, c];
   else [r, g, b] = [c, 0, x];
-  const to = (v: number) =>
-    Math.round((v + m) * 255)
-      .toString(16)
-      .padStart(2, "0");
+  return [
+    Math.round((r + m) * 255),
+    Math.round((g + m) * 255),
+    Math.round((b + m) * 255),
+  ];
+}
+
+export function hslToHex(h: number, s: number, l: number): string {
+  const [r, g, b] = hslToRgb(h, s, l);
+  const to = (v: number) => v.toString(16).padStart(2, "0");
   return `#${to(r)}${to(g)}${to(b)}`;
 }
 
