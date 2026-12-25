@@ -4,8 +4,8 @@ import { useAppStore } from "../store/useAppStore";
 import { git } from "../lib/git";
 import type { ChangedFile } from "../lib/git";
 import { svn } from "../lib/svn";
-import { ai, ticketUrl } from "../lib/ai";
-import { jira, ticketKey } from "../lib/jira";
+import { ai, ticketUrls } from "../lib/ai";
+import { jira, ticketKey, ticketKeys } from "../lib/jira";
 import type { JiraIssue, JiraLinkedItem, JiraSearchResult } from "../lib/jira";
 
 interface Props {
@@ -89,9 +89,10 @@ export default function ChangesView({ repo, onRefresh }: Props) {
   const [summary, setSummary] = useState("");
   const [description, setDescription] = useState("");
   const [ticket, setTicket] = useState("");
-  /** Fetched Jira Cloud ticket for the typed key — shown next to the
+  /** Fetched Jira Cloud tickets for the typed keys (the field accepts
+      several — multiple prefabs → multiple tickets). Shown next to the
       input and fed to the LLM as context for Generate. */
-  const [ticketIssue, setTicketIssue] = useState<JiraIssue | null>(null);
+  const [ticketIssues, setTicketIssues] = useState<JiraIssue[]>([]);
   const [ticketIssueErr, setTicketIssueErr] = useState<string | null>(null);
   /** Type-ahead hits while the ticket field isn't a full key yet. */
   const [ticketSearch, setTicketSearch] = useState<JiraSearchResult[] | null>(
@@ -150,27 +151,38 @@ export default function ChangesView({ repo, onRefresh }: Props) {
     };
   }, []);
 
-  // De-bounced Jira lookup as the ticket key is typed — validates it and
-  // grabs the summary/description so Generate can ground the message in
-  // what the ticket actually says. Skipped silently when no creds.
+  // De-bounced Jira lookup as the ticket keys are typed — validates them
+  // and grabs the summaries/descriptions so Generate can ground the
+  // message in what the tickets actually say. Several keys fetch in
+  // parallel; a bad one doesn't sink the good ones. Skipped silently
+  // when no creds.
   const ticketReq = useRef(0);
   useEffect(() => {
-    const key = ticketKey(ticket);
-    setTicketIssue(null);
+    const keys = ticketKeys(ticket);
+    setTicketIssues([]);
     setTicketIssueErr(null);
-    if (!key || !jiraCreds) return;
+    if (keys.length === 0 || !jiraCreds) return;
     const id = ++ticketReq.current;
     const t = setTimeout(() => {
-      jira
-        .issue(key)
-        .then((iss) => {
-          if (ticketReq.current !== id) return;
-          setTicketIssue(iss);
-        })
-        .catch((e) => {
-          if (ticketReq.current !== id) return;
-          setTicketIssueErr(String(e));
-        });
+      void Promise.allSettled(
+        keys.slice(0, 5).map((k) => jira.issue(k))
+      ).then((res) => {
+        if (ticketReq.current !== id) return;
+        const ok = res
+          .filter(
+            (r): r is PromiseFulfilledResult<JiraIssue> =>
+              r.status === "fulfilled"
+          )
+          .map((r) => r.value);
+        if (ok.length > 0) {
+          setTicketIssues(ok);
+        } else {
+          const err = res.find((r) => r.status === "rejected");
+          setTicketIssueErr(
+            err && err.status === "rejected" ? String(err.reason) : "lookup failed"
+          );
+        }
+      });
     }, 450);
     return () => clearTimeout(t);
   }, [ticket, jiraCreds]);
@@ -180,7 +192,14 @@ export default function ChangesView({ repo, onRefresh }: Props) {
   const searchReq = useRef(0);
   useEffect(() => {
     const v = ticket.trim();
-    if (!jiraCreds || v.length < 2 || ticketKey(v) !== "") {
+    // Type-ahead only for a single, not-yet-a-key token — with several
+    // tickets in the field there's nothing to disambiguate.
+    if (
+      !jiraCreds ||
+      v.length < 2 ||
+      v.split(/[\s,]+/).filter(Boolean).length !== 1 ||
+      ticketKey(v) !== ""
+    ) {
       setTicketSearch(null);
       return;
     }
@@ -207,7 +226,8 @@ export default function ChangesView({ repo, onRefresh }: Props) {
     setTicketLinked(null);
     setLinkedFilter(null);
     setLinkedStatus("open");
-    const key = ticketIssue?.key;
+    // The first ticket is the "main" one — its linked items are the list.
+    const key = ticketIssues[0]?.key;
     if (!key) return;
     const id = ++linkedReq.current;
     jira
@@ -219,7 +239,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
       .catch(() => {
         if (linkedReq.current === id) setTicketLinked([]);
       });
-  }, [ticketIssue?.key]);
+  }, [ticketIssues[0]?.key]);
 
   // Group chips, biggest group first; status chips in workflow order.
   const linkedCategories = useMemo(() => {
@@ -488,12 +508,14 @@ export default function ChangesView({ repo, onRefresh }: Props) {
       return;
     }
     const desc = description.trim();
-    // Optional JIRA ticket: same line, space-separated (the game's one-line
-    // convention) — unless the generated summary already carries the URL.
-    const tUrl = ticketUrl(ticket);
+    // Optional JIRA tickets (several allowed): same line, space-separated
+    // (the game's one-line convention) — unless the generated summary
+    // already carries a URL.
     const s = summary.trim();
-    const firstLine =
-      tUrl && !s.includes(tUrl) ? `${s} ${tUrl}` : s;
+    let firstLine = s;
+    for (const u of ticketUrls(ticket)) {
+      if (!firstLine.includes(u)) firstLine += ` ${u}`;
+    }
     const fullMessage = desc ? `${firstLine}\n\n${desc}` : firstLine;
     // Line-level selection from the diff gutter: what's ticked is what
     // gets committed. `content` is the exact file text to stage.
@@ -603,10 +625,12 @@ export default function ChangesView({ repo, onRefresh }: Props) {
       );
       const text = await ai.generate(
         useAppStore.getState().aiBaseUrl,
-        ticketUrl(ticket),
+        ticketUrls(ticket).join(" "),
         files,
-        ticketIssue?.summary ?? "",
-        ticketIssue?.description ?? ""
+        // Every ticket's title, keyed — the LLM grounds the message in
+        // all of them, not just the first.
+        ticketIssues.map((i) => `${i.key}: ${i.summary}`).join("\n"),
+        ticketIssues[0]?.description ?? ""
       );
       // First line = subject (summary), the rest = body (description).
       const nl = text.indexOf("\n");
@@ -623,6 +647,30 @@ export default function ChangesView({ repo, onRefresh }: Props) {
     } finally {
       setGenerating(false);
       setBusy(null);
+    }
+  };
+
+  // Add a ticket to the field (search hits and linked rows) — the field
+  // holds several, space-separated, for multi-prefab commits.
+  const addTicket = (key: string) =>
+    setTicket((t) => {
+      const v = t.trim();
+      if (ticketKeys(v).includes(key)) return t;
+      return v ? `${v.replace(/[\s,]+$/, "")} ${key}` : key;
+    });
+
+  // Copy the final one-line message (summary + ticket URLs, exactly what
+  // the commit will carry) — for pasting into the engine to validate.
+  const copyMessage = async () => {
+    const urls = ticketUrls(ticket);
+    let line = summary.trim();
+    for (const u of urls) if (line && !line.includes(u)) line += ` ${u}`;
+    if (!line) return;
+    try {
+      await navigator.clipboard.writeText(line);
+      showToast("Message copied");
+    } catch {
+      showToast("Couldn't copy to clipboard");
     }
   };
 
@@ -762,18 +810,19 @@ export default function ChangesView({ repo, onRefresh }: Props) {
               value={ticket}
               onChange={(e) => setTicket(e.target.value)}
               spellCheck={false}
-              placeholder="JIRA ticket (optional)"
-              title="e.g. A4-7343 or a full URL — appended to the message, Jira Cloud for plain ids"
+              placeholder="JIRA tickets (optional, several ok)"
+              title="e.g. A4-7343 or a full URL; several = space-separated — all appended to the message, Jira Cloud for plain ids"
             />
-            {ticketIssue ? (
+            {ticketIssues.length > 0 ? (
               <span
                 className="commit-ticket-info ok"
-                title={
-                  ticketIssue.description ||
-                  `A4 Jira Cloud — ${ticketIssue.key}`
-                }
+                title={ticketIssues
+                  .map((i) => `${i.key}: ${i.summary}`)
+                  .join("\n")}
               >
-                {ticketIssue.summary}
+                {ticketIssues.length === 1
+                  ? ticketIssues[0].summary
+                  : `${ticketIssues[0].summary} · +${ticketIssues.length - 1} more`}
               </span>
             ) : ticketIssueErr ? (
               <span className="commit-ticket-info err" title={ticketIssueErr}>
@@ -829,8 +878,8 @@ export default function ChangesView({ repo, onRefresh }: Props) {
                   <div
                     key={r.key}
                     className="linked-row"
-                    title="Use this ticket"
-                    onClick={() => setTicket(r.key)}
+                    title="Add this ticket to the commit"
+                    onClick={() => addTicket(r.key)}
                   >
                     <span className="linked-key">{r.key}</span>
                     <span className="linked-sum">{r.summary}</span>
@@ -893,8 +942,8 @@ export default function ChangesView({ repo, onRefresh }: Props) {
                   <div
                     key={it.key}
                     className="linked-row"
-                    title="Click to make this the commit ticket"
-                    onClick={() => setTicket(it.key)}
+                    title="Add this ticket to the commit"
+                    onClick={() => addTicket(it.key)}
                   >
                     <span className="linked-rel">{it.relationship}</span>
                     <span className="linked-key">{it.key}</span>
@@ -925,6 +974,14 @@ export default function ChangesView({ repo, onRefresh }: Props) {
               title="Generate a message from the ticked files (ai.bistudio.com)"
             >
               {generating ? "Generating…" : "✧ Generate"}
+            </button>
+            <button
+              className="btn btn-ghost btn-sm commit-generate"
+              onClick={() => void copyMessage()}
+              disabled={committing || generating || !summary.trim()}
+              title="Copy the one-line message (with ticket URLs) to paste into the engine"
+            >
+              ⧉ Copy
             </button>
             <span
               className={

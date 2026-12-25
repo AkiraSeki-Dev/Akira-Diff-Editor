@@ -73,7 +73,10 @@ fn build_prompt(
     );
     if !ticket.is_empty() {
         system.push_str(&format!(
-            "- End the line with this ticket URL, space-separated: {ticket}\n"
+            "- End the line with the ticket URL(s) exactly as given: \
+             {ticket} — appended right after the description with a single \
+             space, no label, prefix or punctuation in front of them \
+             (never \"Ticket:\" or similar), space-separated if several\n"
         ));
     }
     if has_issue {
@@ -94,8 +97,10 @@ fn build_prompt(
     let mut user = String::new();
     // The ticket's own text, if fetched — this is what the change is for.
     if has_issue {
-        let key = ticket
-            .trim()
+        // The first URL's key — the primary ticket; the others ride
+        // along as plain URLs at the end of the line.
+        let first = ticket.split_whitespace().next().unwrap_or("ticket");
+        let key = first
             .rsplit('/')
             .next()
             .filter(|s| !s.is_empty())

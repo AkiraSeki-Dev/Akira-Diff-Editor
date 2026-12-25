@@ -20,6 +20,20 @@ export function ticketUrl(raw: string): string {
 }
 
 /**
+ * The ticket field accepts several tickets, space- or comma-separated
+ * (multiple prefabs → multiple tickets). Returns the resolved URLs,
+ * deduped, in input order.
+ */
+export function ticketUrls(raw: string): string[] {
+  const out: string[] = [];
+  for (const tok of raw.split(/[\s,]+/).filter(Boolean)) {
+    const u = ticketUrl(tok);
+    if (u && !out.includes(u)) out.push(u);
+  }
+  return out;
+}
+
+/**
  * ai.bistudio.com integration for commit-message generation.
  * The API key lives in the Windows Credential Manager (the webview only
  * ever sees a set/not-set flag); the base URL is a plain setting.

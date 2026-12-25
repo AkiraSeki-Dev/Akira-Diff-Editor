@@ -32,6 +32,19 @@ export function ticketKey(raw: string): string {
 }
 
 /**
+ * All Jira keys in the ticket field — it accepts several, space- or
+ * comma-separated (multiple prefabs → multiple tickets).
+ */
+export function ticketKeys(raw: string): string[] {
+  const out: string[] = [];
+  for (const tok of raw.split(/[\s,]+/).filter(Boolean)) {
+    const k = ticketKey(tok);
+    if (k && !out.includes(k)) out.push(k);
+  }
+  return out;
+}
+
+/**
  * Jira Cloud (jiracloud-bistudio) access. The Atlassian email + API token
  * live in the Windows Credential Manager (the webview only ever sees a
  * set/not-set flag). `issue` fetches a ticket's summary + description so
