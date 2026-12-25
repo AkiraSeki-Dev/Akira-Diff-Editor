@@ -32,6 +32,11 @@ export const svn = {
   /** Discard local changes (revert, or delete for unversioned). */
   revert: (repo: string, path: string) =>
     invoke<void>("svn_revert", { repo, path }),
+  /** Commit the given paths in one message; unversioned paths are
+      `svn add`ed first. Returns the committed revision, or "" if svn
+      didn't report one. */
+  commit: (repo: string, paths: string[], message: string) =>
+    invoke<string>("svn_commit", { repo, paths, message }),
   log: (repo: string, limit = 50) =>
     invoke<Commit[]>("svn_log", { repo, limit }),
   revisionFiles: (repo: string, rev: string) =>

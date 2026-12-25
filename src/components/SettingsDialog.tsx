@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { exit } from "@tauri-apps/api/app";
 import { useAppStore, type Account } from "../store/useAppStore";
+import { ai } from "../lib/ai";
 import Modal from "./Modal";
 import { git, GITHUB_CLIENT_ID } from "../lib/git";
 import {
@@ -61,6 +62,10 @@ export default function SettingsDialog() {
             <span className="settings-hint-inline">(off = exit the app)</span>
           </span>
         </label>
+        <div id="settings-ai" className="settings-section-title">
+          AI
+        </div>
+        <AiTab />
         <div className="modal-actions">
           <button
             className="btn btn-danger btn-sm"
@@ -388,6 +393,111 @@ function ThemeTab() {
         <button className="btn btn-ghost btn-sm" onClick={reset}>
           Reset to default
         </button>
+      </div>
+    </div>
+  );
+}
+
+function AiTab() {
+  const showToast = useAppStore((s) => s.showToast);
+  const aiBaseUrl = useAppStore((s) => s.aiBaseUrl);
+  const setAiBaseUrl = useAppStore((s) => s.setAiBaseUrl);
+
+  // Only the set/not-set flag is ever read from the backend — the key
+  // itself lives in the Windows Credential Manager, not the webview.
+  const [keySet, setKeySet] = useState<boolean | null>(null);
+  const [keyDraft, setKeyDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const refreshStatus = () =>
+    ai.keyStatus()
+      .then(setKeySet)
+      .catch((e) => showToast(`Credential Manager: ${String(e)}`));
+
+  useEffect(() => {
+    void refreshStatus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const saveKey = async () => {
+    if (!keyDraft.trim()) return;
+    setBusy(true);
+    try {
+      await ai.keySet(keyDraft);
+      setKeyDraft("");
+      setKeySet(true);
+      showToast("API key saved");
+    } catch (e) {
+      showToast(`Save failed: ${String(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const clearKey = async () => {
+    setBusy(true);
+    try {
+      await ai.keyClear();
+      setKeySet(false);
+      showToast("API key removed");
+    } catch (e) {
+      showToast(`Clear failed: ${String(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="settings-body">
+      <div className="ai-row">
+        <label className="field-label">
+          API key
+          {keySet !== null && (
+            <span className={keySet ? "ai-key-state set" : "ai-key-state"}>
+              {keySet ? " · saved" : " · not set"}
+            </span>
+          )}
+        </label>
+        <div className="ai-key-row">
+          <input
+            className="text-input"
+            type="password"
+            value={keyDraft}
+            spellCheck={false}
+            placeholder="ai.bistudio.com → Settings → Account → API Key"
+            onChange={(e) => setKeyDraft(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && void saveKey()}
+          />
+          <button
+            className="btn btn-sm"
+            disabled={busy || !keyDraft.trim()}
+            onClick={() => void saveKey()}
+          >
+            Save
+          </button>
+          <button
+            className="btn btn-ghost btn-sm"
+            disabled={busy || keySet !== true}
+            onClick={() => void clearKey()}
+          >
+            Clear
+          </button>
+        </div>
+      </div>
+      <div className="ai-row">
+        <label className="field-label">API base URL</label>
+        <input
+          className="text-input"
+          value={aiBaseUrl}
+          spellCheck={false}
+          onChange={(e) => setAiBaseUrl(e.target.value)}
+        />
+      </div>
+      <div className="settings-hint">
+        Used by the commit panel's <code>Generate</code> button: the diffs
+        of the ticked files are sent to <code>qwen-coder</code> on
+        ai.bistudio.com and the answer fills in the summary and description.
+        The key is stored in the Windows Credential Manager.
       </div>
     </div>
   );

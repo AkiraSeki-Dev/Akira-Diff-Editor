@@ -17,6 +17,8 @@ fn set_hide_to_tray(hide: bool) {
 // Submodules are filled in as their phase lands. Commands from them are
 // referenced explicitly in `generate_handler!` (no glob re-exports — the
 // `#[tauri::command]` macro's hidden helpers collide with them).
+mod ai;
+mod difffiles;
 mod git;
 mod repos;
 mod svn;
@@ -185,6 +187,12 @@ pub fn run() {
             svn::svn_revision_files,
             svn::svn_revision_file_diff,
             svn::svn_revision_file_content,
+            svn::svn_commit,
+            difffiles::diff_files,
+            ai::ai_key_status,
+            ai::ai_key_set,
+            ai::ai_key_clear,
+            ai::ai_generate_commit_message,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

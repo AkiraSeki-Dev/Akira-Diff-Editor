@@ -67,6 +67,7 @@ const LS_ACCOUNTS = "akira:accounts";
 const LS_ACTIVE_ACCOUNT = "akira:activeAccount";
 const LS_THEME = "akira:theme";
 const LS_HIDE_TO_TRAY = "akira:hideToTray";
+const LS_AI_BASE_URL = "akira:aiBaseUrl";
 
 function loadJson<T>(key: string, fallback: T): T {
   try {
@@ -148,6 +149,8 @@ interface AppState {
   theme: Theme | null;
   /** Closing the window (X / Alt-F4) hides to the tray instead of exiting. */
   hideToTray: boolean;
+  /** ai.bistudio.com OpenAI-compatible base URL for message generation. */
+  aiBaseUrl: string;
   settingsOpen: boolean;
   settingsTab: "account" | "theme";
 
@@ -156,6 +159,7 @@ interface AppState {
   removeAccount: (id: string) => void;
   setTheme: (t: Theme | null) => void;
   setHideToTrayPref: (hide: boolean) => void;
+  setAiBaseUrl: (url: string) => void;
   openSettings: (tab: "account" | "theme") => void;
   closeSettings: () => void;
 
@@ -244,6 +248,7 @@ export const useAppStore = create<AppState>((set) => ({
   activeAccountId: loadJson<string | null>(LS_ACTIVE_ACCOUNT, null),
   theme: loadJson<Theme | null>(LS_THEME, null),
   hideToTray: loadJson<boolean>(LS_HIDE_TO_TRAY, true),
+  aiBaseUrl: loadJson<string>(LS_AI_BASE_URL, "https://ai.bistudio.com/api/v1"),
   settingsOpen: false,
   settingsTab: "account",
 
@@ -282,6 +287,10 @@ export const useAppStore = create<AppState>((set) => ({
     set({ hideToTray: hide });
     // Mirror into the backend, which makes the close decision.
     void setHideToTray(hide).catch((e) => console.warn("set_hide_to_tray failed", e));
+  },
+  setAiBaseUrl: (url) => {
+    localStorage.setItem(LS_AI_BASE_URL, JSON.stringify(url));
+    set({ aiBaseUrl: url });
   },
   openSettings: (tab) => set({ settingsOpen: true, settingsTab: tab }),
   closeSettings: () => set({ settingsOpen: false }),

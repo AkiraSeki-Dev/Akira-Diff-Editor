@@ -565,14 +565,6 @@
   flex-direction: column;
   gap: 10px;
 }
-.svn-hint {
-  border-top: 1px solid var(--color-border);
-  background: var(--color-surface);
-  padding: 12px 16px;
-  font-size: 12px;
-  line-height: 1.6;
-  color: var(--color-text-secondary);
-}
 /* ---------- Header sync button (fetch/pull/push) ---------- */
 
 /* Equal-width partner of .branch-menu so the divider sits in the middle. */
@@ -688,8 +680,33 @@
 .commit-message::placeholder {
   color: var(--color-text-tertiary);
 }
+.commit-ticket {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-base);
+  padding: 6px 12px;
+  font-size: 12px;
+  font-family: var(--font-mono);
+  outline: none;
+  color: var(--color-text-primary);
+  transition: border-color 0.12s ease;
+  flex-shrink: 0;
+}
+.commit-ticket:focus {
+  border-color: var(--color-accent);
+}
+.commit-ticket::placeholder {
+  color: var(--color-text-tertiary);
+}
 .commit-panel-actions {
   display: flex;
+  gap: 8px;
+}
+/* Generate button sits left of the full-width commit bar. */
+.commit-generate {
+  flex-shrink: 0;
+  padding: 10px 12px;
+  white-space: nowrap;
 }
 /* GitHub-Desktop style: one full-width commit bar across the bottom. */
 .commit-btn-wrap {
@@ -2282,6 +2299,28 @@ body.resizing-col * {
 .settings-hint-inline {
   color: var(--color-text-secondary);
   font-size: 12px;
+}
+.ai-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ai-key-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+.ai-key-row .text-input {
+  flex: 1;
+}
+.ai-key-state {
+  margin-left: 8px;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--color-text-tertiary);
+}
+.ai-key-state.set {
+  color: var(--color-text-success, var(--color-text-secondary));
 }
 .settings-hint code {
   color: var(--color-text-primary);

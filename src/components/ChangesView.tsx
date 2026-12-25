@@ -4,6 +4,7 @@ import { useAppStore } from "../store/useAppStore";
 import { git } from "../lib/git";
 import type { ChangedFile } from "../lib/git";
 import { svn } from "../lib/svn";
+import { ai } from "../lib/ai";
 
 interface Props {
   repo: RepoT;
@@ -46,6 +47,11 @@ export default function ChangesView({ repo, onRefresh }: Props) {
 
   const [summary, setSummary] = useState("");
   const [description, setDescription] = useState("");
+  const [ticket, setTicket] = useState("");
+  const [generating, setGenerating] = useState(false);
+  /** True once the user accepts a generated summary — releases the
+      single-file auto-text lock so the generated message is editable. */
+  const [summaryTouched, setSummaryTouched] = useState(false);
   const [committing, setCommitting] = useState(false);
   const [filter, setFilter] = useState("");
   const [ctxMenu, setCtxMenu] = useState<{
@@ -155,6 +161,11 @@ export default function ChangesView({ repo, onRefresh }: Props) {
         : null;
   const lastAuto = useRef<string | null>(null);
   useEffect(() => {
+    // A generated (or user-kept) summary wins over the auto text.
+    if (summaryTouched) {
+      lastAuto.current = autoText;
+      return;
+    }
     // Capture before mutating — the state updater may run after this body,
     // by which time the ref already holds the NEW autoText.
     const prev = lastAuto.current;
@@ -165,7 +176,12 @@ export default function ChangesView({ repo, onRefresh }: Props) {
       setSummary((s) => (s === prev ? "" : s));
     }
     lastAuto.current = autoText;
-  }, [autoText]);
+  }, [autoText, summaryTouched]);
+
+  // The generated-summary lock resets when the selection changes shape.
+  useEffect(() => {
+    setSummaryTouched(false);
+  }, [repo.path, singleFile?.path]);
 
   const act = async (label: string, fn: () => Promise<unknown>) => {
     setBusy(label);
@@ -268,19 +284,36 @@ export default function ChangesView({ repo, onRefresh }: Props) {
   };
 
   const commit = async () => {
-    if (!summary.trim() || (!isSvn && checkedCount === 0)) {
+    if (!summary.trim() || checkedCount === 0) {
       // The button is darkened when it can't fire — no toast.
       return;
     }
     const desc = description.trim();
-    const fullMessage = desc ? `${summary.trim()}\n\n${desc}` : summary.trim();
+    // Optional JIRA ticket: appended as its own trailing line (Enfusion
+    // commit rules) — unless a generated body already carries the URL.
+    const t = ticket.trim().toUpperCase();
+    const ticketUrl = /^[A-Z][A-Z0-9]*-\d+$/.test(t)
+      ? `https://jira.bistudio.com/browse/${t}`
+      : null;
+    let fullMessage = desc ? `${summary.trim()}\n\n${desc}` : summary.trim();
+    if (ticketUrl && !fullMessage.includes(ticketUrl)) {
+      fullMessage += `\n\n${ticketUrl}`;
+    }
     // Line-level selection from the diff gutter: what's ticked is what
     // gets committed. `content` is the exact file text to stage.
     const partial = lineSel && lineSel.content != null ? lineSel : null;
+    if (partial && isSvn) {
+      showToast("SVN commits whole files — line selection is git only");
+      return;
+    }
     if (partial && dirtyFile === partial.file) {
       showToast(
         `Save your edits in ${partial.file} before committing selected lines`
       );
+      return;
+    }
+    if (isSvn && checkedFiles.some((f) => f.worktreeStatus === "C")) {
+      showToast("Conflicted files can't be committed — untick them first");
       return;
     }
     setCommitting(true);
@@ -318,10 +351,27 @@ export default function ChangesView({ repo, onRefresh }: Props) {
           }
         }
         await Promise.all(ops);
+      } else {
+        // SVN has no index: the ticked paths go straight to `svn commit`
+        // (unversioned ones are `svn add`ed on the backend first).
+        const rev = await svn.commit(
+          repo.path,
+          checkedFiles.map((f) => f.path),
+          fullMessage
+        );
+        setSummary("");
+        setDescription("");
+        setTicket("");
+        setExcluded(new Set());
+        setLineSel(null);
+        showToast(rev ? `Committed r${rev}` : "Committed");
+        onRefresh();
+        return;
       }
       await git.commit(repo.path, fullMessage);
       setSummary("");
       setDescription("");
+      setTicket("");
       setExcluded(new Set());
       setLineSel(null);
       // Partial: the file still has changes on disk — reload the open diff
@@ -334,6 +384,46 @@ export default function ChangesView({ repo, onRefresh }: Props) {
       showToast(`Commit failed: ${String(e)}`);
     } finally {
       setCommitting(false);
+      setBusy(null);
+    }
+  };
+
+  // LLM commit-message generation (ai.bistudio.com / qwen-coder).
+  // Fills summary + description for review — never commits anything.
+  const generate = async () => {
+    if (checkedCount === 0) return;
+    setGenerating(true);
+    setBusy("Generating message…");
+    try {
+      const hasKey = await ai.keyStatus();
+      if (!hasKey) {
+        showToast("Add your ai.bistudio.com API key in Settings → AI");
+        return;
+      }
+      const files = await ai.diffFiles(
+        repo.kind ?? "git",
+        repo.path,
+        checkedFiles.map((f) => f.path)
+      );
+      const text = await ai.generate(
+        useAppStore.getState().aiBaseUrl,
+        ticket.trim(),
+        files
+      );
+      // First line = subject (summary), the rest = body (description).
+      const nl = text.indexOf("\n");
+      if (nl === -1) {
+        setSummary(text.trim());
+        setDescription("");
+      } else {
+        setSummary(text.slice(0, nl).trim());
+        setDescription(text.slice(nl + 1).trim());
+      }
+      setSummaryTouched(true);
+    } catch (e) {
+      showToast(`Generate failed: ${String(e)}`);
+    } finally {
+      setGenerating(false);
       setBusy(null);
     }
   };
@@ -414,7 +504,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
               file={f}
               selected={sel.has(f.path)}
               dirty={dirtyFile === f.path}
-              checked={isSvn ? null : !excluded.has(f.path)}
+              checked={!excluded.has(f.path)}
               onToggleCheck={() => toggleExcluded(f.path)}
               onClick={(e) => onRowClick(e, f)}
               onDoubleClick={() => openFile(f)}
@@ -424,12 +514,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
         )}
       </div>
 
-      {isSvn ? (
-        <div className="svn-hint">
-          SVN working copy — commit through the engine. Update folders from
-          the header, and save your file edits here.
-        </div>
-      ) : merge && merge.conflicts.length > 0 ? (
+      {merge && !isSvn && merge.conflicts.length > 0 ? (
         <div className="merge-panel">
           <div className="merge-title">
             Merging origin · {merge.conflicts.length} unresolved conflict
@@ -458,9 +543,12 @@ export default function ChangesView({ repo, onRefresh }: Props) {
           <input
             className="commit-summary"
             value={summary}
-            onChange={(e) => setSummary(e.target.value)}
+            onChange={(e) => {
+              setSummary(e.target.value);
+              setSummaryTouched(true);
+            }}
             onKeyDown={(e) => e.key === "Enter" && commit()}
-            disabled={autoText !== null}
+            disabled={autoText !== null && !summaryTouched}
             placeholder="Summary (required)"
           />
           <textarea
@@ -470,7 +558,23 @@ export default function ChangesView({ repo, onRefresh }: Props) {
             onChange={(e) => setDescription(e.target.value)}
             placeholder="Description (optional)"
           />
+          <input
+            className="commit-ticket"
+            value={ticket}
+            onChange={(e) => setTicket(e.target.value)}
+            spellCheck={false}
+            placeholder="JIRA ticket (optional)"
+            title="Appended as a jira.bistudio.com link line, Enfusion style"
+          />
           <div className="commit-panel-actions">
+            <button
+              className="btn btn-ghost btn-sm commit-generate"
+              onClick={() => void generate()}
+              disabled={generating || committing || checkedCount === 0}
+              title="Generate a message from the ticked files (ai.bistudio.com)"
+            >
+              {generating ? "Generating…" : "✧ Generate"}
+            </button>
             <span
               className={
                 "commit-btn-wrap" + (commitTip ? " blocked" : "")
@@ -482,6 +586,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
                 onClick={commit}
                 disabled={
                   committing ||
+                  generating ||
                   checkedCount === 0 ||
                   // Multi-file: the placeholder is not a message — block
                   // until the user writes a real summary.
@@ -616,7 +721,8 @@ function FileRow({
   file: ChangedFile;
   selected: boolean;
   dirty?: boolean;
-  /** null = no checkbox (SVN), otherwise the commit tick state. */
+  /** The commit tick state (git and SVN alike — for SVN the ticked
+      paths are exactly what `svn commit` receives). */
   checked?: boolean | null;
   onToggleCheck?: () => void;
   onClick: (e: React.MouseEvent) => void;

@@ -6,9 +6,9 @@ use crate::git::{
 };
 
 /**
- * SVN working-copy support (view + edit only — no commit/update yet).
- * Shells out to the `svn` CLI the same way the git backend does, and
- * reuses the git backend's unified-diff parser and path resolution.
+ * SVN working-copy support: status, diff, edit, update, revert, log and
+ * commit. Shells out to the `svn` CLI the same way the git backend does,
+ * and reuses the git backend's unified-diff parser and path resolution.
  */
 
 fn arg(s: &str) -> String {
@@ -117,6 +117,56 @@ fn svn_status_sync(repo: String) -> Result<RepoStatus, String> {
         behind: 0,
         files,
     })
+}
+
+/// Commit the given paths with one message. Unversioned (`?`) paths are
+/// `svn add`ed first (the UI ticks them in as "new files"); conflicted
+/// (`C`) paths are refused. Returns the committed revision ("1234") when
+/// svn reports one.
+#[tauri::command]
+pub(crate) async fn svn_commit(
+    repo: String,
+    paths: Vec<String>,
+    message: String,
+) -> Result<String, String> {
+    crate::git::block(move || svn_commit_sync(repo, paths, message)).await
+}
+
+fn svn_commit_sync(repo: String, paths: Vec<String>, message: String) -> Result<String, String> {
+    if paths.is_empty() {
+        return Err("no files selected".into());
+    }
+    if message.trim().is_empty() {
+        return Err("commit message is empty".into());
+    }
+    // Pre-flight: add the new files, refuse conflicts.
+    for p in &paths {
+        let st = run_svn(&repo, &[arg("status"), arg("--"), arg(p)])?;
+        let item = st
+            .lines()
+            .next()
+            .and_then(|l| l.as_bytes().first())
+            .copied();
+        if item == Some(b'?') {
+            run_svn(&repo, &[arg("add"), arg("--"), arg(p)])?;
+        } else if item == Some(b'C') {
+            return Err(format!("{p} has a conflict — resolve it before committing"));
+        }
+    }
+    let mut args: Vec<String> = vec![arg("commit"), arg("--non-interactive")];
+    for p in &paths {
+        args.push(arg(p));
+    }
+    args.push(arg("--message"));
+    args.push(message);
+    let out = run_svn(&repo, &args)?;
+    // svn prints "Committed revision 1234" on success.
+    for line in out.lines().rev() {
+        if let Some(r) = line.trim().strip_prefix("Committed revision ") {
+            return Ok(r.trim().to_string());
+        }
+    }
+    Ok(String::new())
 }
 
 /// Update the working copy from the repository.
