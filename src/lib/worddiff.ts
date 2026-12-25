@@ -20,7 +20,12 @@ function wordTokens(line: string): Tok[] {
   const re = /[A-Za-z0-9_]+/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(line))) {
-    out.push({ s: m.index, e: m.index + m[0].length, w: m[0] });
+    let s = m.index;
+    // Fold a directly attached leading hyphen into the token so a sign
+    // flip ("-90" -> "90") reads as a changed word, not an identical one.
+    if (s > 0 && line[s - 1] === "-") s--;
+    const e = m.index + m[0].length;
+    out.push({ s, e, w: line.slice(s, e) });
   }
   return out;
 }
