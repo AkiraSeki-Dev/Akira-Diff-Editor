@@ -1436,7 +1436,25 @@ body.resizing-col * {
   width: 12px;
   flex-shrink: 0;
   cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   background: color-mix(in srgb, var(--color-text-tertiary) 8%, transparent);
+}
+/* The block's tick in the middle band — one at the top of every changed
+   block, marking it as a unit (the band's click toggles both sides). */
+.diff-gmid-tick {
+  font-size: 9px;
+  line-height: 1;
+  color: var(--color-text-primary);
+  pointer-events: none;
+}
+.diff-gmid-tick::before {
+  content: "✓";
+}
+/* On the solid blue band the tick reads best in white. */
+.diff-gmid.on .diff-gmid-tick {
+  color: #ffffff;
 }
 /* The middle band is always blue, regardless of the theme accent. */
 .diff-gmid:hover {

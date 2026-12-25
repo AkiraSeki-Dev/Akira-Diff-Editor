@@ -521,6 +521,27 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aligned, newLen, commit, collapse, expGaps]);
 
+  // First view row of each visual changed block — the middle band's tick
+  // sits there. Computed by view position (not line numbers) so a block
+  // whose sides start on different rows gets a single tick, and one-side
+  // only blocks (del-only / add-only) get one too.
+  const midBlockTops = useMemo(() => {
+    const tops = new Set<string>();
+    let prev = false;
+    for (const it of view.items) {
+      if (it.t !== "row") {
+        prev = false;
+        continue;
+      }
+      const chg =
+        (it.o != null && delLines.has(it.o)) ||
+        (it.n != null && addLines.has(it.n));
+      if (chg && !prev) tops.add(it.key);
+      prev = chg;
+    }
+    return tops;
+  }, [view, delLines, addLines]);
+
   // ----- word-level highlighting ----------------------------------------
   // Pair deleted/added lines within each hunk (kth del with kth add) and
   // run a word LCS on each pair. Computed once per load and cached.
@@ -1162,6 +1183,7 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
         onN={nAdd && it.n != null && isTickOn("add", it.n)}
         tickO={oTick}
         tickN={nTick}
+        midTick={midBlockTops.has(it.key)}
         selectable={!commit}
         hovO={gHov != null && oDel && it.o != null && gHov.del.has(it.o)}
         hovN={gHov != null && nAdd && it.n != null && gHov.add.has(it.n)}
@@ -1577,6 +1599,7 @@ const GutterRow = memo(function GutterRow({
   onN,
   tickO,
   tickN,
+  midTick,
   selectable,
   hovO,
   hovN,
@@ -1589,6 +1612,7 @@ const GutterRow = memo(function GutterRow({
   onN: boolean;
   tickO: boolean;
   tickN: boolean;
+  midTick: boolean;
   selectable: boolean;
   hovO: boolean;
   hovN: boolean;
@@ -1622,7 +1646,9 @@ const GutterRow = memo(function GutterRow({
         data-mid
         data-o={oDel && o != null ? o : undefined}
         data-n={nAdd && n != null ? n : undefined}
-      />
+      >
+        {selectable && midTick && <span className="diff-gmid-tick" />}
+      </span>
       <span
         className={`diff-gcell diff-gcell-n${nAdd ? " chg" : ""}${
           onN ? " on" : ""
