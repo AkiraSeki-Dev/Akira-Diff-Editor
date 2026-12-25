@@ -799,14 +799,21 @@ export default function ChangesView({ repo, onRefresh }: Props) {
         </div>
       ) : (
         <div className="commit-panel">
-          <input
+          {/* Two lines tall — the same box size as the description. */}
+          <textarea
             className="commit-summary"
+            rows={2}
             value={summary}
             onChange={(e) => {
               setSummary(e.target.value);
               setSummaryTouched(true);
             }}
-            onKeyDown={(e) => e.key === "Enter" && commit()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                commit();
+              }
+            }}
             disabled={autoText !== null && !summaryTouched}
             placeholder="Summary (required)"
           />
