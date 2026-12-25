@@ -209,14 +209,8 @@ export default function ChangesView({ repo, onRefresh }: Props) {
       setAnchor(p);
       return;
     }
-    // Plain click: single select, and show it in the diff (with the
-    // unsaved-edits guard).
-    if (
-      dirtyFile &&
-      dirtyFile !== p &&
-      !window.confirm(`Discard unsaved changes in ${dirtyFile}?`)
-    )
-      return;
+    // Plain click: single select, and show it in the diff. Unsaved edits
+    // are kept in the store's draft cache, so switching is safe.
     setSel(new Set([p]));
     setAnchor(p);
     setSelectedFile(p);

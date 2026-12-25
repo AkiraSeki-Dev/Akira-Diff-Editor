@@ -97,6 +97,15 @@ interface AppState {
   /** File with unsaved editor changes (null when everything is saved). */
   dirtyFile: string | null;
   /**
+   * Unsaved editor drafts, keyed by `${repoPath}::${filePath}`. In-memory
+   * only: they survive file/repo switches within the session so an edit
+   * can be parked anywhere and finished later; cleared when the text is
+   * saved (or reverted).
+   */
+  drafts: Record<string, string>;
+  setDraft: (key: string, text: string) => void;
+  clearDraft: (key: string) => void;
+  /**
    * Line-level commit selection for the open working-changes diff. The
    * gutter checkboxes decide what goes into the commit: `content` is the
    * exact file content to stage (null = every line checked, stage the
@@ -202,6 +211,7 @@ export const useAppStore = create<AppState>((set) => ({
   selectedFile: null,
   diff: [],
   dirtyFile: null,
+  drafts: {},
   lineSel: null,
   diffReloadNonce: 0,
   historyCommit: null,
@@ -315,6 +325,15 @@ export const useAppStore = create<AppState>((set) => ({
   setMerge: (m) => set({ merge: m }),
   setSelectedFile: (p) => set({ selectedFile: p, diff: [], dirtyFile: null }),
   setDirtyFile: (p) => set({ dirtyFile: p }),
+  setDraft: (key, text) =>
+    set((s) => (s.drafts[key] === text ? {} : { drafts: { ...s.drafts, [key]: text } })),
+  clearDraft: (key) =>
+    set((s) => {
+      if (!(key in s.drafts)) return {};
+      const drafts = { ...s.drafts };
+      delete drafts[key];
+      return { drafts };
+    }),
   setLineSel: (l) => set({ lineSel: l }),
   bumpDiffReload: () =>
     set((s) => ({ diffReloadNonce: s.diffReloadNonce + 1 })),

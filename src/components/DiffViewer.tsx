@@ -64,6 +64,9 @@ type Side = "add" | "del";
 export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
   const status = useAppStore((s) => s.status);
   const setDirtyFile = useAppStore((s) => s.setDirtyFile);
+  // Unsaved edits are cached in the store per repo+file so switching
+  // files or repos (and back) keeps them; Save/Revert clear the cache.
+  const draftKey = `${repo.path}::${path}`;
   const showToast = useAppStore((s) => s.showToast);
   const merge = useAppStore((s) => s.merge);
   // Bumped after a partial line-level commit — reloads the diff.
@@ -215,6 +218,17 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
       setDelLines(dels);
       setDirty(false);
       setDirtyFile(null);
+      // Restore an unsaved draft parked in the store (survives file/repo
+      // switches); the diff then recomputes against the original side.
+      if (!commit) {
+        const draft = useAppStore.getState().drafts[draftKey];
+        if (draft != null && draft !== newSide) {
+          setNewText(draft);
+          setDirty(true);
+          setDirtyFile(path);
+          applyRediff(draft);
+        }
+      }
       setHunkIdx(-1);
       setSelAdd(new Set());
       setSelDel(new Set());
@@ -754,6 +768,7 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
       await (isSvn
         ? svn.saveFile(repo.path, path, newText)
         : git.saveFile(repo.path, path, newText));
+      useAppStore.getState().clearDraft(draftKey);
       setDirty(false);
       setDirtyFile(null);
       showToast(`Saved ${path}`);
@@ -769,6 +784,7 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
   // No confirm popup — the button is only visible while there are unsaved
   // edits, and its tooltip says exactly what it does.
   const revert = async () => {
+    useAppStore.getState().clearDraft(draftKey);
     setDirty(false);
     setDirtyFile(null);
     load();
@@ -898,6 +914,8 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
   const onEditorDoc = (t: string) => {
     const countChanged = t.split("\n").length !== newText.split("\n").length;
     setNewText(t);
+    // Park the edit in the store so it survives file/repo switches.
+    useAppStore.getState().setDraft(draftKey, t);
     if (!dirty) {
       setDirty(true);
       setDirtyFile(path);
