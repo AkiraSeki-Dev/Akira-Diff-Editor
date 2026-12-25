@@ -521,24 +521,38 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aligned, newLen, commit, collapse, expGaps]);
 
-  // First view row of each visual changed block — the middle band's tick
-  // sits there. Computed by view position (not line numbers) so a block
-  // whose sides start on different rows gets a single tick, and one-side
-  // only blocks (del-only / add-only) get one too.
+  // First view row of each visual changed block that has changes on BOTH
+  // sides — the middle band's tick sits there. One-side-only blocks
+  // (del-only / add-only) get no middle tick. Computed by view position
+  // (not line numbers) so a block whose sides start on different rows
+  // gets a single tick.
   const midBlockTops = useMemo(() => {
     const tops = new Set<string>();
-    let prev = false;
+    let startKey: string | null = null;
+    let hasDel = false;
+    let hasAdd = false;
+    const flush = () => {
+      if (startKey !== null && hasDel && hasAdd) tops.add(startKey);
+      startKey = null;
+      hasDel = false;
+      hasAdd = false;
+    };
     for (const it of view.items) {
       if (it.t !== "row") {
-        prev = false;
+        flush();
         continue;
       }
-      const chg =
-        (it.o != null && delLines.has(it.o)) ||
-        (it.n != null && addLines.has(it.n));
-      if (chg && !prev) tops.add(it.key);
-      prev = chg;
+      const d = it.o != null && delLines.has(it.o);
+      const a = it.n != null && addLines.has(it.n);
+      if (!d && !a) {
+        flush();
+        continue;
+      }
+      if (startKey === null) startKey = it.key;
+      if (d) hasDel = true;
+      if (a) hasAdd = true;
     }
+    flush();
     return tops;
   }, [view, delLines, addLines]);
 
@@ -1166,12 +1180,6 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     if (it.t === "gap") return <GutterBar key={it.key} />;
     const oDel = it.o != null && delLines.has(it.o);
     const nAdd = it.n != null && addLines.has(it.n);
-    // The block's tick marks the first row of each changed run — always
-    // shown, per side, so one-side-only blocks (del-only / add-only) get
-    // their own tick too. Ticked state is conveyed by the cell tint, not
-    // by the tick.
-    const oTick = oDel && it.o != null && !delLines.has(it.o - 1);
-    const nTick = nAdd && it.n != null && !addLines.has(it.n - 1);
     return (
       <GutterRow
         key={it.key}
@@ -1181,8 +1189,6 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
         nAdd={nAdd}
         onO={oDel && it.o != null && isTickOn("del", it.o)}
         onN={nAdd && it.n != null && isTickOn("add", it.n)}
-        tickO={oTick}
-        tickN={nTick}
         midTick={midBlockTops.has(it.key)}
         selectable={!commit}
         hovO={gHov != null && oDel && it.o != null && gHov.del.has(it.o)}
@@ -1587,8 +1593,8 @@ const DiffRow = memo(function DiffRow({
 
 /**
  * One row of the center gutter: old line number on the left half, new line
- * number on the right half, with a checkbox on each changed side. Clicking
- * a checkbox toggles that line; clicking the number toggles the whole block.
+ * number on the right half, with a tick on every changed side. Clicking a
+ * number toggles that line; the middle band toggles the whole block.
  */
 const GutterRow = memo(function GutterRow({
   o,
@@ -1597,8 +1603,6 @@ const GutterRow = memo(function GutterRow({
   nAdd,
   onO,
   onN,
-  tickO,
-  tickN,
   midTick,
   selectable,
   hovO,
@@ -1610,8 +1614,6 @@ const GutterRow = memo(function GutterRow({
   nAdd: boolean;
   onO: boolean;
   onN: boolean;
-  tickO: boolean;
-  tickN: boolean;
   midTick: boolean;
   selectable: boolean;
   hovO: boolean;
@@ -1632,9 +1634,7 @@ const GutterRow = memo(function GutterRow({
       >
         {o != null && (
           <>
-            {selectable && oDel && (
-              <span data-cb className={`diff-cb${tickO ? " on" : ""}`} />
-            )}
+            {selectable && oDel && <span data-cb className="diff-cb" />}
             {o}
           </>
         )}
@@ -1658,9 +1658,7 @@ const GutterRow = memo(function GutterRow({
       >
         {n != null && (
           <>
-            {selectable && nAdd && (
-              <span data-cb className={`diff-cb${tickN ? " on" : ""}`} />
-            )}
+            {selectable && nAdd && <span data-cb className="diff-cb" />}
             {n}
           </>
         )}

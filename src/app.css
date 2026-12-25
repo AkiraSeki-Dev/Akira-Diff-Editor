@@ -1469,8 +1469,8 @@ body.resizing-col * {
   background: #58a0ff;
   box-shadow: 0 0 8px rgba(56, 139, 253, 0.5);
 }
-/* Gutter checkbox — a ✓ marks the lines that go into the commit
-   (GitHub Desktop style); un-ticked lines are left out. */
+/* Gutter tick — a ✓ on every changed row (GitHub Desktop style); the
+   cell tint shows the ticked state. */
 .diff-cb {
   width: 13px;
   height: 14px;
@@ -1485,15 +1485,6 @@ body.resizing-col * {
 }
 .diff-cb::before {
   content: "✓";
-  color: var(--color-text-tertiary);
-  opacity: 0;
-  transition: opacity 0.1s ease;
-}
-.diff-cb:hover::before {
-  opacity: 0.6;
-}
-.diff-cb.on::before {
-  opacity: 1;
   color: var(--color-text-primary);
 }
 .diff-rows {
