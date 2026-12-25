@@ -1617,17 +1617,17 @@ body.resizing-col * {
 .diff-row.del .diff-text {
   color: #ffa198;
 }
-/* Word-level highlight inside a changed line — a darker shade of the
-   line's own tint marks exactly which words moved. */
+/* Word-level highlight inside a changed line — the same solid red/green
+   as the ticked gutter cells marks exactly which words moved. */
 .diff-word {
   border-radius: 2px;
   color: inherit;
 }
 .diff-row.add .diff-word {
-  background: rgba(46, 160, 67, 0.45);
+  background: #2ea043;
 }
 .diff-row.del .diff-word {
-  background: rgba(248, 81, 73, 0.45);
+  background: #d13438;
 }
 /* ---------- Right pane editor (CodeMirror 6, working mode) ----------
    The editor's doc is the new file; every CM line maps 1:1 to an aligned
@@ -1683,7 +1683,7 @@ body.resizing-col * {
 /* Word-level mark inside an added line — mirrors .diff-row.add .diff-word. */
 .diff-cm-host .cm-word {
   border-radius: 2px;
-  background: rgba(46, 160, 67, 0.45);
+  background: #2ea043;
 }
 /* Spacer bar: 20px empty row where the new side has no line (a pure
    delete) — mirrors .diff-row.diff-empty. */
