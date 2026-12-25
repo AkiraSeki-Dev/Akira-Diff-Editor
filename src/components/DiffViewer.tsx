@@ -27,7 +27,7 @@ const positionalPairs = (
 import { textDiff } from "../lib/textdiff";
 import ImageDiffView, { isImagePath } from "./ImageDiffView";
 import DiffEditor from "./DiffEditor";
-import type { EditorView } from "@codemirror/view";
+import type { EditorView, ViewUpdate } from "@codemirror/view";
 
 interface Props {
   repo: Repo;
@@ -67,6 +67,9 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
   // Unsaved edits are cached in the store per repo+file so switching
   // files or repos (and back) keeps them; Save/Revert clear the cache.
   const draftKey = `${repo.path}::${path}`;
+  // New-file line numbers edited in this app's editor (since load) —
+  // those gutter rows get a yellow dot.
+  const [appEdited, setAppEdited] = useState<Set<number>>(new Set());
   const showToast = useAppStore((s) => s.showToast);
   const merge = useAppStore((s) => s.merge);
   // Bumped after a partial line-level commit — reloads the diff.
@@ -233,6 +236,7 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
       setSelAdd(new Set());
       setSelDel(new Set());
       setSelMode(false);
+      setAppEdited(new Set());
       gHovSig.current = "";
       setGHov(null);
       setHover(null);
@@ -911,6 +915,35 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
   };
   const rediffSeq = useRef(0);
   const rediffTimer = useRef<number | null>(null);
+  /** Record which doc lines an edit transaction touched, remapping any
+      previously recorded marks past the change so the dots keep pointing
+      at the same content when lines are inserted or removed. */
+  const onEdited = (u: ViewUpdate) => {
+    setAppEdited((prev) => {
+      const rs: { of: number; ot: number; nf: number; nt: number }[] = [];
+      u.changes.iterChangedRanges((f, t, oldF, oldT) => {
+        const os = u.startState.doc;
+        const st = u.state.doc;
+        rs.push({
+          of: os.lineAt(oldF).number,
+          ot: os.lineAt(Math.min(oldT, os.length)).number,
+          nf: st.lineAt(f).number,
+          nt: st.lineAt(Math.min(t, st.length)).number,
+        });
+      });
+      const out = new Set<number>();
+      for (const m of prev) {
+        let x = m;
+        for (const r of rs) {
+          if (x >= r.of && x <= r.ot) x = r.nf;
+          else if (x > r.ot) x += r.nt - r.nf + 1 - (r.ot - r.of + 1);
+        }
+        out.add(x);
+      }
+      for (const r of rs) for (let l = r.nf; l <= r.nt; l++) out.add(l);
+      return out;
+    });
+  };
   const onEditorDoc = (t: string) => {
     const countChanged = t.split("\n").length !== newText.split("\n").length;
     setNewText(t);
@@ -1314,6 +1347,7 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
         onN={nAdd && it.n != null && isTickOn("add", it.n)}
         midTick={midTickKeys.has(it.key)}
         onMid={midOnKeys.has(it.key)}
+        editedN={it.n != null && appEdited.has(it.n)}
         selectable={!commit}
         hovO={gHov != null && oDel && it.o != null && gHov.del.has(it.o)}
         hovN={gHov != null && nAdd && it.n != null && gHov.add.has(it.n)}
@@ -1594,6 +1628,7 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
                 addSet={addLines}
                 flash={flashLine}
                 onDoc={onEditorDoc}
+                onEdited={onEdited}
                 onView={setCmView}
                 onScroll={onCmScroll}
               />
@@ -1769,6 +1804,7 @@ const GutterRow = memo(function GutterRow({
   onN,
   midTick,
   onMid,
+  editedN,
   selectable,
   hovO,
   hovN,
@@ -1781,6 +1817,7 @@ const GutterRow = memo(function GutterRow({
   onN: boolean;
   midTick: boolean;
   onMid: boolean;
+  editedN: boolean;
   selectable: boolean;
   hovO: boolean;
   hovN: boolean;
@@ -1825,6 +1862,7 @@ const GutterRow = memo(function GutterRow({
         {n != null && (
           <>
             {selectable && nAdd && <span data-cb className="diff-cb" />}
+            {editedN && <span className="diff-edited-dot" />}
             {n}
           </>
         )}

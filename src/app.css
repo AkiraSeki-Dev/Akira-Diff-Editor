@@ -1436,6 +1436,15 @@ body.resizing-col * {
 .diff-gcell:has(.diff-cb) {
   justify-content: space-between;
 }
+/* Yellow dot: this line was edited in the app's editor (reads well on
+   both the green cells and plain context rows). */
+.diff-edited-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #f2cc00;
+  flex-shrink: 0;
+}
 .diff-gcell-n {
   justify-content: flex-end;
   padding-right: 6px;

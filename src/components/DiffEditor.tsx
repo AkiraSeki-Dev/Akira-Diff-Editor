@@ -10,6 +10,7 @@ import {
   Decoration,
   type DecorationSet,
   EditorView,
+  type ViewUpdate,
   keymap,
   WidgetType,
 } from "@codemirror/view";
@@ -185,6 +186,8 @@ interface Props {
   flash: number | null;
   /** Fires on every user edit with the full new text. */
   onDoc: (text: string) => void;
+  /** Fires on every edit transaction (for the edited-line dots). */
+  onEdited?: (u: ViewUpdate) => void;
   /** Fired with the EditorView once, null on unmount. */
   onView: (view: EditorView | null) => void;
   /** Fired when the editor's scroller scrolls (native wheel/keyboard). */
@@ -199,6 +202,7 @@ export default function DiffEditor({
   addSet,
   flash,
   onDoc,
+  onEdited,
   onView,
   onScroll,
 }: Props) {
@@ -206,8 +210,8 @@ export default function DiffEditor({
   const viewRef = useRef<EditorView | null>(null);
   // Latest callbacks without re-creating the view (mount is one-shot;
   // doc resets come through a remount via the parent's key).
-  const cbRef = useRef({ onDoc, onScroll });
-  cbRef.current = { onDoc, onScroll };
+  const cbRef = useRef({ onDoc, onEdited, onScroll });
+  cbRef.current = { onDoc, onEdited, onScroll };
 
   useEffect(() => {
     const host = hostRef.current;
@@ -219,7 +223,10 @@ export default function DiffEditor({
         extensions: [
           ...baseExtensions,
           EditorView.updateListener.of((u) => {
-            if (u.docChanged) cbRef.current.onDoc(u.state.doc.toString());
+            if (u.docChanged) {
+              cbRef.current.onDoc(u.state.doc.toString());
+              cbRef.current.onEdited?.(u);
+            }
           }),
         ],
       }),
