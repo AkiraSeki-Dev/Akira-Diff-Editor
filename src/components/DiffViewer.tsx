@@ -900,14 +900,18 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
   const applyRediff = async (text: string) => {
     const seq = ++rediffSeq.current;
     const gen = genRef.current;
+    // The old side comes from disk (svn cat: CRLF on Windows) while the
+    // editor normalises to LF — without this the LCS matches no line and
+    // the whole file reads as one giant change.
+    const norm = (t: string) => t.replace(/\r\n/g, "\n");
     let dl: ReturnType<typeof textDiff>;
     if (isSvn) {
-      dl = textDiff(oldText, text);
+      dl = textDiff(norm(oldText), norm(text));
     } else {
       try {
         dl = await git.diffTexts(oldText, text);
       } catch {
-        dl = textDiff(oldText, text);
+        dl = textDiff(norm(oldText), norm(text));
       }
     }
     if (seq !== rediffSeq.current || genRef.current !== gen) return;

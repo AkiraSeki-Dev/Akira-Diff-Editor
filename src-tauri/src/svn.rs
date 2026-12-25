@@ -518,5 +518,14 @@ fn svn_save_file_sync(
     if let Some(parent) = p.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    std::fs::write(&p, contents).map_err(|e| e.to_string())
+    // The editor normalises to LF, but the file on disk is usually CRLF —
+    // writing LF through would flag the entire file as changed in svn.
+    // Preserve the existing file's line endings (new files keep LF).
+    let out = match std::fs::read_to_string(&p) {
+        Ok(existing) if existing.contains('\r') => {
+            contents.replace("\r\n", "\n").replace('\n', "\r\n")
+        }
+        _ => contents,
+    };
+    std::fs::write(&p, out).map_err(|e| e.to_string())
 }
