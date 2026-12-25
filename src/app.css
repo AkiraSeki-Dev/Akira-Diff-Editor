@@ -1387,24 +1387,30 @@ body.resizing-col * {
   display: flex;
   height: 20px;
 }
-/* Number cells: the tick sits in a fixed left column and the number in a
-   fixed right column (space-between), so ticks and numbers each line up
-   in clean, evenly spaced columns like GitHub Desktop's gutter. */
+/* Number cells: context numbers keep their original alignment (right in
+   the old cell, left in the new cell). Changed rows put the tick in a
+   fixed left column and the number in the same position as the context
+   numbers, so everything stays in clean, evenly spaced columns. */
 .diff-gcell {
   flex: 1;
   min-width: 0;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 6px;
-  padding-left: 6px;
+  padding-left: 4px;
   padding-right: 6px;
   color: var(--color-text-tertiary);
   white-space: nowrap;
 }
+/* With a tick, the tick owns the left column and the number stays right. */
+.diff-gcell:has(.diff-cb) {
+  justify-content: space-between;
+}
 .diff-gcell-n {
+  justify-content: flex-start;
+  padding-right: 0;
   padding-left: 6px;
-  padding-right: 6px;
 }
 .diff-gutter-bar .diff-gcell {
   justify-content: center;
