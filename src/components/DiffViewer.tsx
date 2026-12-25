@@ -1047,8 +1047,10 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     if (!view) return;
     const line = view.state.doc.line(lineNo);
     const oldLine = oldLines[o - 1] ?? "";
+    // Line.to is exclusive of the trailing newline — replacing up to it
+    // covers the whole line.
     let from = line.from;
-    let to = line.to - 1;
+    let to = line.to;
     let insert = oldLine;
     if (wordIdx != null) {
       const nr = wordMap.n.get(lineNo)?.[wordIdx];
@@ -1067,7 +1069,7 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     const view = cmViewRef.current;
     if (!view) return;
     const line = view.state.doc.line(lineNo);
-    view.dispatch({ changes: { from: line.from, to: line.to - 1, insert: text } });
+    view.dispatch({ changes: { from: line.from, to: line.to, insert: text } });
     setCtxMenu(null);
   };
 
