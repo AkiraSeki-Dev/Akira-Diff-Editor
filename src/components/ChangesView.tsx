@@ -5,6 +5,8 @@ import { git } from "../lib/git";
 import type { ChangedFile } from "../lib/git";
 import { svn } from "../lib/svn";
 import { ai, ticketUrl } from "../lib/ai";
+import { jira, ticketKey } from "../lib/jira";
+import type { JiraIssue } from "../lib/jira";
 
 interface Props {
   repo: RepoT;
@@ -48,6 +50,12 @@ export default function ChangesView({ repo, onRefresh }: Props) {
   const [summary, setSummary] = useState("");
   const [description, setDescription] = useState("");
   const [ticket, setTicket] = useState("");
+  /** Fetched Jira Cloud ticket for the typed key — shown next to the
+      input and fed to the LLM as context for Generate. */
+  const [ticketIssue, setTicketIssue] = useState<JiraIssue | null>(null);
+  const [ticketIssueErr, setTicketIssueErr] = useState<string | null>(null);
+  /** True when a Jira Cloud email + token is stored in Credential Manager. */
+  const [jiraCreds, setJiraCreds] = useState(false);
   const [generating, setGenerating] = useState(false);
   /** True once the user accepts a generated summary — releases the
       single-file auto-text lock so the generated message is editable. */
@@ -76,6 +84,43 @@ export default function ChangesView({ repo, onRefresh }: Props) {
     setAnchor(null);
     setExcluded(new Set());
   }, [repo.path]);
+
+  // Is a Jira Cloud email + token stored? (webview sees only the flag.)
+  useEffect(() => {
+    let live = true;
+    jira
+      .credStatus()
+      .then((ok) => live && setJiraCreds(ok))
+      .catch(() => live && setJiraCreds(false));
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  // De-bounced Jira lookup as the ticket key is typed — validates it and
+  // grabs the summary/description so Generate can ground the message in
+  // what the ticket actually says. Skipped silently when no creds.
+  const ticketReq = useRef(0);
+  useEffect(() => {
+    const key = ticketKey(ticket);
+    setTicketIssue(null);
+    setTicketIssueErr(null);
+    if (!key || !jiraCreds) return;
+    const id = ++ticketReq.current;
+    const t = setTimeout(() => {
+      jira
+        .issue(key)
+        .then((iss) => {
+          if (ticketReq.current !== id) return;
+          setTicketIssue(iss);
+        })
+        .catch((e) => {
+          if (ticketReq.current !== id) return;
+          setTicketIssueErr(String(e));
+        });
+    }, 450);
+    return () => clearTimeout(t);
+  }, [ticket, jiraCreds]);
 
   // Close the row context menu on any click / Escape / window blur.
   useEffect(() => {
@@ -405,7 +450,9 @@ export default function ChangesView({ repo, onRefresh }: Props) {
       const text = await ai.generate(
         useAppStore.getState().aiBaseUrl,
         ticketUrl(ticket),
-        files
+        files,
+        ticketIssue?.summary ?? "",
+        ticketIssue?.description ?? ""
       );
       // First line = subject (summary), the rest = body (description).
       const nl = text.indexOf("\n");
@@ -555,14 +602,37 @@ export default function ChangesView({ repo, onRefresh }: Props) {
             onChange={(e) => setDescription(e.target.value)}
             placeholder="Description (optional)"
           />
-          <input
-            className="commit-ticket"
-            value={ticket}
-            onChange={(e) => setTicket(e.target.value)}
-            spellCheck={false}
-            placeholder="JIRA ticket (optional)"
-            title="e.g. A4-7343 or a full URL — appended to the message, Jira Cloud for plain ids"
-          />
+          <div className="commit-ticket-row">
+            <input
+              className="commit-ticket"
+              value={ticket}
+              onChange={(e) => setTicket(e.target.value)}
+              spellCheck={false}
+              placeholder="JIRA ticket (optional)"
+              title="e.g. A4-7343 or a full URL — appended to the message, Jira Cloud for plain ids"
+            />
+            {ticketIssue ? (
+              <span
+                className="commit-ticket-info ok"
+                title={
+                  ticketIssue.description ||
+                  `A4 Jira Cloud — ${ticketIssue.key}`
+                }
+              >
+                {ticketIssue.summary}
+              </span>
+            ) : ticketIssueErr ? (
+              <span className="commit-ticket-info err" title={ticketIssueErr}>
+                {ticketIssueErr}
+              </span>
+            ) : (
+              <span className="commit-ticket-info muted">
+                {jiraCreds
+                  ? "Jira Cloud"
+                  : "add Jira Cloud creds in Settings → AI to validate"}
+              </span>
+            )}
+          </div>
           <div className="commit-panel-actions">
             <button
               className="btn btn-ghost btn-sm commit-generate"

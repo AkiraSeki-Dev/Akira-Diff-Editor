@@ -680,6 +680,12 @@
 .commit-message::placeholder {
   color: var(--color-text-tertiary);
 }
+.commit-ticket-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
 .commit-ticket {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
@@ -690,12 +696,31 @@
   outline: none;
   color: var(--color-text-primary);
   transition: border-color 0.12s ease;
-  flex-shrink: 0;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 .commit-ticket:focus {
   border-color: var(--color-accent);
 }
 .commit-ticket::placeholder {
+  color: var(--color-text-tertiary);
+}
+/* Jira lookup status shown to the right of the ticket field. */
+.commit-ticket-info {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.commit-ticket-info.ok {
+  color: var(--color-text-secondary);
+}
+.commit-ticket-info.err {
+  color: var(--color-text-danger);
+}
+.commit-ticket-info.muted {
   color: var(--color-text-tertiary);
 }
 .commit-panel-actions {

@@ -1,87 +1,19 @@
 use serde::Deserialize;
-use windows::core::PCWSTR;
-use windows::Win32::Foundation::{ERROR_NOT_FOUND, HLOCAL, LocalFree};
-use windows::Win32::Security::Credentials::{
-    CredDeleteW, CredReadW, CredWriteW, CREDENTIALW, CRED_PERSIST_SESSION, CRED_TYPE_GENERIC,
-};
 
+/// Credential Manager target for the ai.bistudio.com API key.
 const CRED_TARGET: &str = "akira-github-desktop";
-const CRED_USER: &str = "ai.bistudio.com";
 
 /// Per-file and total caps on the diff text sent to the LLM — the model
 /// has a 250K context, but commit messages don't need more than this.
 const PER_FILE_CAP: usize = 8_000;
 const TOTAL_CAP: usize = 48_000;
 
-fn w(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
-}
-
-/**
- * The API key lives in the Windows Credential Manager as a *generic
- * credential* (target `akira-github-desktop`, user `ai.bistudio.com`).
- * WinAPI is called directly with `CRED_PERSIST_LOCAL`: the `keyring`
- * crate hardcodes `CRED_PERSIST_ENTERPRISE` on Windows, which silently
- * fails to persist on machines without the enterprise credential store
- * (write reports Ok, the entry is never stored).
- */
-fn cred_set(key: &str) -> Result<(), String> {
-    let mut target = w(CRED_TARGET);
-    let mut user = w(CRED_USER);
-    let mut blob: Vec<u8> = key.bytes().collect();
-    unsafe {
-        let cred = CREDENTIALW {
-            Flags: Default::default(),
-            Type: CRED_TYPE_GENERIC,
-            TargetName: windows::core::PWSTR(target.as_mut_ptr()),
-            Comment: windows::core::PWSTR::null(),
-            LastWritten: Default::default(),
-            CredentialBlobSize: blob.len() as u32,
-            CredentialBlob: blob.as_mut_ptr(),
-            // CRED_PERSIST_SESSION is the WinAPI "CRED_PERSIST_LOCAL" (1) —
-            // user-local store, visible in Credential Manager / cmdkey.
-            Persist: CRED_PERSIST_SESSION,
-            AttributeCount: 0,
-            Attributes: std::ptr::null_mut(),
-            TargetAlias: windows::core::PWSTR::null(),
-            UserName: windows::core::PWSTR(user.as_mut_ptr()),
-        };
-        CredWriteW(&cred, 0)
-            .map_err(|e| format!("Credential Manager: {e}"))?;
-    }
-    Ok(())
-}
-
-fn cred_get() -> Result<String, String> {
-    let target = w(CRED_TARGET);
-    unsafe {
-        let mut ptr: *mut CREDENTIALW = std::ptr::null_mut();
-        CredReadW(PCWSTR(target.as_ptr()), CRED_TYPE_GENERIC, None, &mut ptr)
-            .map_err(|e| format!("Credential Manager: {e}"))?;
-        let cred = &*ptr;
-        let key = String::from_utf8_lossy(std::slice::from_raw_parts(
-            cred.CredentialBlob as *const u8,
-            cred.CredentialBlobSize as usize,
-        ))
-        .to_string();
-        LocalFree(Some(HLOCAL(ptr as *mut _)));
-        Ok(key)
-    }
-}
-
-fn cred_del() -> Result<(), String> {
-    let target = w(CRED_TARGET);
-    match unsafe { CredDeleteW(PCWSTR(target.as_ptr()), CRED_TYPE_GENERIC, None) } {
-        Ok(()) => Ok(()),
-        Err(e) if e.code() == ERROR_NOT_FOUND.into() => Ok(()),
-        Err(e) => Err(format!("Credential Manager: {e}")),
-    }
-}
-
 /// Whether an ai.bistudio.com API key is stored (never its value).
 #[tauri::command]
 pub(crate) async fn ai_key_status() -> Result<bool, String> {
-    crate::git::block(|| Ok(cred_get().is_ok())).await
+    crate::git::block(|| {
+        Ok(crate::credstore::get(CRED_TARGET).is_ok())
+    }).await
 }
 
 #[tauri::command]
@@ -90,12 +22,12 @@ pub(crate) async fn ai_key_set(key: String) -> Result<(), String> {
     if key.is_empty() {
         return Err("API key is empty".into());
     }
-    crate::git::block(move || cred_set(&key)).await
+    crate::git::block(move || crate::credstore::set(CRED_TARGET, &key)).await
 }
 
 #[tauri::command]
 pub(crate) async fn ai_key_clear() -> Result<(), String> {
-    crate::git::block(|| cred_del()).await
+    crate::git::block(|| crate::credstore::del(CRED_TARGET)).await
 }
 
 #[derive(Deserialize)]
@@ -115,8 +47,16 @@ fn truncate(s: &str, cap: usize) -> String {
 /// Build the (system, user) prompt pair. The system prompt carries the
 /// game's commit-message convention: one line shaped like
 /// `Fixed: Prefab - Bunker_vz37 material inheritances … <ticket URL>`.
-/// `ticket` is already a full URL (or empty).
-fn build_prompt(ticket: &str, files: &[FileDiff]) -> (String, String) {
+/// `ticket` is already a full URL (or empty); `issue_summary` /
+/// `issue_description` are the fetched Jira ticket's fields (may be empty
+/// — the user typed a ticket but no Jira lookup happened).
+fn build_prompt(
+    ticket: &str,
+    issue_summary: &str,
+    issue_description: &str,
+    files: &[FileDiff],
+) -> (String, String) {
+    let has_issue = !issue_summary.is_empty() || !issue_description.is_empty();
     let mut system = String::from(
         "You write commit messages for the Arma 4 game repository. The \
          message is ONE line with this exact shape:\n\
@@ -136,6 +76,13 @@ fn build_prompt(ticket: &str, files: &[FileDiff]) -> (String, String) {
             "- End the line with this ticket URL, space-separated: {ticket}\n"
         ));
     }
+    if has_issue {
+        system.push_str(
+            "- The related Jira ticket is provided in the user message: \
+             ground the prefix and description in what the ticket says, not \
+             just the diff\n",
+        );
+    }
     system.push_str(
         "Example: Fixed: Prefab - Bunker_vz37 material inheritances and wrong \
          nested prefab on sockets \
@@ -144,7 +91,26 @@ fn build_prompt(ticket: &str, files: &[FileDiff]) -> (String, String) {
          commentary, no line breaks.",
     );
 
-    let mut user = String::from("Changed files:");
+    let mut user = String::new();
+    // The ticket's own text, if fetched — this is what the change is for.
+    if has_issue {
+        let key = ticket
+            .trim()
+            .rsplit('/')
+            .next()
+            .filter(|s| !s.is_empty())
+            .unwrap_or("ticket");
+        user.push_str(&format!("Jira ticket {key}:\n"));
+        if !issue_summary.is_empty() {
+            user.push_str(&format!("{}\n", truncate(issue_summary, 500)));
+        }
+        if !issue_description.is_empty() {
+            user.push_str(&truncate(issue_description, 2_000));
+        }
+        user.push_str("\n\n");
+    }
+
+    user.push_str("Changed files:");
     let mut total = 0;
     for f in files {
         let d = truncate(f.diff.trim(), PER_FILE_CAP);
@@ -167,20 +133,34 @@ pub(crate) async fn ai_generate_commit_message(
     base_url: String,
     ticket: String,
     files: Vec<FileDiff>,
+    issue_summary: String,
+    issue_description: String,
 ) -> Result<String, String> {
-    crate::git::block(move || generate_sync(base_url, ticket, files)).await
+    crate::git::block(move || generate_sync(base_url, ticket, files, issue_summary, issue_description))
+        .await
 }
 
-fn generate_sync(base_url: String, ticket: String, files: Vec<FileDiff>) -> Result<String, String> {
+fn generate_sync(
+    base_url: String,
+    ticket: String,
+    files: Vec<FileDiff>,
+    issue_summary: String,
+    issue_description: String,
+) -> Result<String, String> {
     if files.is_empty() {
         return Err("no files to generate a message for".into());
     }
-    let key = cred_get().map_err(|_| {
+    let key = crate::credstore::get(CRED_TARGET).map_err(|_| {
         "No ai.bistudio.com API key stored — add it in Settings → AI".to_string()
     })?;
 
     let ticket = ticket.trim().to_string();
-    let (system, user) = build_prompt(&ticket, &files);
+    let (system, user) = build_prompt(
+        &ticket,
+        issue_summary.trim(),
+        issue_description.trim(),
+        &files,
+    );
 
     let url = format!(
         "{}/chat/completions",

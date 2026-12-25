@@ -32,6 +32,18 @@ export const ai = {
   keyClear: () => invoke<void>("ai_key_clear"),
   diffFiles: (kind: string, repo: string, paths: string[]) =>
     invoke<FileDiff[]>("diff_files", { kind, repo, paths }),
-  generate: (baseUrl: string, ticket: string, files: FileDiff[]) =>
-    invoke<string>("ai_generate_commit_message", { baseUrl, ticket, files }),
+  generate: (
+    baseUrl: string,
+    ticket: string,
+    files: FileDiff[],
+    issueSummary = "",
+    issueDescription = ""
+  ) =>
+    invoke<string>("ai_generate_commit_message", {
+      baseUrl,
+      ticket,
+      files,
+      issueSummary,
+      issueDescription,
+    }),
 };

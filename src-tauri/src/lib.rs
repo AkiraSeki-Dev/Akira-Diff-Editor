@@ -18,8 +18,10 @@ fn set_hide_to_tray(hide: bool) {
 // referenced explicitly in `generate_handler!` (no glob re-exports — the
 // `#[tauri::command]` macro's hidden helpers collide with them).
 mod ai;
+mod credstore;
 mod difffiles;
 mod git;
+mod jira;
 mod repos;
 mod svn;
 
@@ -193,6 +195,10 @@ pub fn run() {
             ai::ai_key_set,
             ai::ai_key_clear,
             ai::ai_generate_commit_message,
+            jira::jira_cred_status,
+            jira::jira_cred_set,
+            jira::jira_cred_clear,
+            jira::jira_issue,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

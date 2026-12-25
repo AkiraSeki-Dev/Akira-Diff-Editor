@@ -1,0 +1,30 @@
+import { invoke } from "@tauri-apps/api/core";
+
+export interface JiraIssue {
+  key: string;
+  summary: string;
+  description: string;
+}
+
+/**
+ * Extract the issue key from raw ticket input ("A4-7343" or a browse URL);
+ * "" when it doesn't look like a Jira key.
+ */
+export function ticketKey(raw: string): string {
+  const m = raw.trim().toUpperCase().match(/[A-Z][A-Z0-9]*-\d+$/);
+  return m ? m[0] : "";
+}
+
+/**
+ * Jira Cloud (jiracloud-bistudio) access. The Atlassian email + API token
+ * live in the Windows Credential Manager (the webview only ever sees a
+ * set/not-set flag). `issue` fetches a ticket's summary + description so
+ * Generate can ground the message in what the ticket actually says.
+ */
+export const jira = {
+  credStatus: () => invoke<boolean>("jira_cred_status"),
+  credSet: (email: string, token: string) =>
+    invoke<void>("jira_cred_set", { email, token }),
+  credClear: () => invoke<void>("jira_cred_clear"),
+  issue: (key: string) => invoke<JiraIssue>("jira_issue", { key }),
+};

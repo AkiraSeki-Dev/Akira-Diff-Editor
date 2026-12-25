@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { exit } from "@tauri-apps/api/app";
 import { useAppStore, type Account } from "../store/useAppStore";
 import { ai } from "../lib/ai";
+import { jira } from "../lib/jira";
 import Modal from "./Modal";
 import { git, GITHUB_CLIENT_ID } from "../lib/git";
 import {
@@ -411,6 +412,11 @@ function AiTab() {
   // itself lives in the Windows Credential Manager, not the webview.
   const [keySet, setKeySet] = useState<boolean | null>(null);
   const [keyDraft, setKeyDraft] = useState("");
+  // Jira Cloud (optional): Atlassian email + API token, for validating a
+  // typed ticket and grounding Generate in what the ticket actually says.
+  const [jiraSet, setJiraSet] = useState<boolean | null>(null);
+  const [jiraEmail, setJiraEmail] = useState("");
+  const [jiraToken, setJiraToken] = useState("");
   const [busy, setBusy] = useState(false);
 
   // A stored key + an empty draft → show the dot mask in the field so it
@@ -424,6 +430,10 @@ function AiTab() {
 
   useEffect(() => {
     void refreshStatus();
+    jira
+      .credStatus()
+      .then(setJiraSet)
+      .catch(() => setJiraSet(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -448,6 +458,35 @@ function AiTab() {
       await ai.keyClear();
       setKeySet(false);
       showToast("API key removed");
+    } catch (e) {
+      showToast(`Clear failed: ${String(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveJira = async () => {
+    if (!jiraEmail.trim() || !jiraToken.trim()) return;
+    setBusy(true);
+    try {
+      await jira.credSet(jiraEmail, jiraToken);
+      setJiraEmail("");
+      setJiraToken("");
+      setJiraSet(true);
+      showToast("Jira Cloud credentials saved");
+    } catch (e) {
+      showToast(`Save failed: ${String(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const clearJira = async () => {
+    setBusy(true);
+    try {
+      await jira.credClear();
+      setJiraSet(false);
+      showToast("Jira Cloud credentials removed");
     } catch (e) {
       showToast(`Clear failed: ${String(e)}`);
     } finally {
@@ -505,6 +544,51 @@ function AiTab() {
           spellCheck={false}
           onChange={(e) => setAiBaseUrl(e.target.value)}
         />
+      </div>
+      <div className="ai-row">
+        <label className="field-label">
+          Jira Cloud (optional)
+          {jiraSet !== null && (
+            <span className={jiraSet ? "ai-key-state set" : "ai-key-state"}>
+              {jiraSet ? " · saved" : " · not set"}
+            </span>
+          )}
+        </label>
+        <input
+          className="text-input"
+          value={jiraEmail}
+          spellCheck={false}
+          placeholder="Atlassian email (you@bistudio.com)"
+          onChange={(e) => setJiraEmail(e.target.value)}
+        />
+        <div className="ai-key-row">
+          <input
+            className="text-input"
+            type="password"
+            value={jiraSet && !jiraToken ? KEY_MASK : jiraToken}
+            spellCheck={false}
+            placeholder="API token — id.atlassian.com → Security → API tokens"
+            onChange={(e) => {
+              const v = e.target.value;
+              setJiraToken(jiraSet && !jiraToken ? v.replace(/•/g, "") : v);
+            }}
+            onKeyDown={(e) => e.key === "Enter" && void saveJira()}
+          />
+          <button
+            className="btn btn-sm"
+            disabled={busy || !jiraEmail.trim() || !jiraToken.trim()}
+            onClick={() => void saveJira()}
+          >
+            Save
+          </button>
+          <button
+            className="btn btn-ghost btn-sm"
+            disabled={busy || jiraSet !== true}
+            onClick={() => void clearJira()}
+          >
+            Clear
+          </button>
+        </div>
       </div>
       <div className="settings-hint">
         Used by the commit panel's <code>Generate</code> button: the diffs
