@@ -1376,32 +1376,6 @@ body.resizing-col * {
   width: 124px;
   flex-shrink: 0;
 }
-/* Right-click menu on the working-copy pane ("use left …"). */
-.diff-ctxmenu {
-  position: fixed;
-  z-index: 1000;
-  min-width: 160px;
-  background: var(--color-bg-secondary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  padding: 4px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.diff-ctxmenu button {
-  text-align: left;
-  background: none;
-  border: none;
-  border-radius: 6px;
-  padding: 6px 10px;
-  font-size: 12px;
-  color: var(--color-text-primary);
-  cursor: pointer;
-}
-.diff-ctxmenu button:hover {
-  background: color-mix(in srgb, var(--color-accent) 20%, transparent);
-}
 .diff-split {
   flex: 1;
   display: flex;

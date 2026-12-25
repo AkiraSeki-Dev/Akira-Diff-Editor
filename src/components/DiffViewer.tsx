@@ -993,8 +993,7 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
   useEffect(() => {
     if (ctxMenu == null) return;
     const close = (e: MouseEvent) => {
-      if (!(e.target as HTMLElement)?.closest?.(".diff-ctxmenu"))
-        setCtxMenu(null);
+      if (!(e.target as HTMLElement)?.closest?.(".ctx-menu")) setCtxMenu(null);
     };
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") setCtxMenu(null);
@@ -1583,11 +1582,11 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
       )}
       {ctxMenu && (
         <div
-          className="diff-ctxmenu"
+          className="ctx-menu"
           style={{ left: ctxMenu.x, top: ctxMenu.y }}
         >
           {ctxMenu.items.map((it) => (
-            <button key={it.label} onClick={it.run}>
+            <button key={it.label} className="ctx-menu-item" onClick={it.run}>
               {it.label}
             </button>
           ))}
