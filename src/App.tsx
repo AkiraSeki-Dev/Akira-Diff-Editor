@@ -57,9 +57,15 @@ export default function App() {
         .getState()
         .showToast("Restored from the tray — unsaved edits were kept.");
     });
+    // Tray right-click "Settings": the window is already surfaced by the
+    // backend, so just open the dialog (default tab).
+    const unSettings = listen("app://tray-settings", () => {
+      useAppStore.getState().openSettings("account");
+    });
     return () => {
       void unHidden.then((f) => f());
       void unShown.then((f) => f());
+      void unSettings.then((f) => f());
     };
   }, []);
 

@@ -38,8 +38,16 @@ pub fn run() {
         // (unsaved drafts live in memory), so the tray is the reopen point.
         .setup(|app| {
             let show = MenuItem::with_id(app, "show", "Show", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show, &quit])?;
+            let settings =
+                MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
+            let quit = MenuItem::with_id(
+                app,
+                "quit",
+                "Exit AKI diff editor",
+                true,
+                None::<&str>,
+            )?;
+            let menu = Menu::with_items(app, &[&show, &settings, &quit])?;
             TrayIconBuilder::new()
                 .icon(app.default_window_icon().cloned().unwrap())
                 .tooltip("AKIRA Github Desktop")
@@ -52,6 +60,16 @@ pub fn run() {
                             let _ = w.unminimize();
                             let _ = w.set_focus();
                             let _ = w.emit("app://tray-shown", ());
+                        }
+                    }
+                    "settings" => {
+                        if let Some(w) = app.get_webview_window("main") {
+                            let _ = w.show();
+                            let _ = w.unminimize();
+                            let _ = w.set_focus();
+                            // The frontend opens the dialog on this event;
+                            // the plain tray-shown toast would just be noise.
+                            let _ = w.emit("app://tray-settings", ());
                         }
                     }
                     "quit" => app.exit(0),
