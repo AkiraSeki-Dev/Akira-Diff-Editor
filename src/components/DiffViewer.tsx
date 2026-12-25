@@ -70,6 +70,11 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
   // New-file line numbers edited in this app's editor (since load) —
   // those gutter rows get a yellow dot.
   const [appEdited, setAppEdited] = useState<Set<number>>(new Set());
+  const appEditedRef = useRef<Set<number>>(new Set());
+  const setAppEditedBoth = (s: Set<number>) => {
+    appEditedRef.current = s;
+    setAppEdited(s);
+  };
   const showToast = useAppStore((s) => s.showToast);
   const merge = useAppStore((s) => s.merge);
   // Bumped after a partial line-level commit — reloads the diff.
@@ -236,7 +241,10 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
       setSelAdd(new Set());
       setSelDel(new Set());
       setSelMode(false);
-      setAppEdited(new Set());
+      // Restore the edited-line dots parked in the store with the draft.
+      setAppEditedBoth(
+        new Set(useAppStore.getState().draftEdits[draftKey] ?? [])
+      );
       gHovSig.current = "";
       setGHov(null);
       setHover(null);
@@ -919,30 +927,30 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
       previously recorded marks past the change so the dots keep pointing
       at the same content when lines are inserted or removed. */
   const onEdited = (u: ViewUpdate) => {
-    setAppEdited((prev) => {
-      const rs: { of: number; ot: number; nf: number; nt: number }[] = [];
-      u.changes.iterChangedRanges((f, t, oldF, oldT) => {
-        const os = u.startState.doc;
-        const st = u.state.doc;
-        rs.push({
-          of: os.lineAt(oldF).number,
-          ot: os.lineAt(Math.min(oldT, os.length)).number,
-          nf: st.lineAt(f).number,
-          nt: st.lineAt(Math.min(t, st.length)).number,
-        });
+    const rs: { of: number; ot: number; nf: number; nt: number }[] = [];
+    u.changes.iterChangedRanges((f, t, oldF, oldT) => {
+      const os = u.startState.doc;
+      const st = u.state.doc;
+      rs.push({
+        of: os.lineAt(oldF).number,
+        ot: os.lineAt(Math.min(oldT, os.length)).number,
+        nf: st.lineAt(f).number,
+        nt: st.lineAt(Math.min(t, st.length)).number,
       });
-      const out = new Set<number>();
-      for (const m of prev) {
-        let x = m;
-        for (const r of rs) {
-          if (x >= r.of && x <= r.ot) x = r.nf;
-          else if (x > r.ot) x += r.nt - r.nf + 1 - (r.ot - r.of + 1);
-        }
-        out.add(x);
-      }
-      for (const r of rs) for (let l = r.nf; l <= r.nt; l++) out.add(l);
-      return out;
     });
+    const out = new Set<number>();
+    for (const m of appEditedRef.current) {
+      let x = m;
+      for (const r of rs) {
+        if (x >= r.of && x <= r.ot) x = r.nf;
+        else if (x > r.ot) x += r.nt - r.nf + 1 - (r.ot - r.of + 1);
+      }
+      out.add(x);
+    }
+    for (const r of rs) for (let l = r.nf; l <= r.nt; l++) out.add(l);
+    setAppEditedBoth(out);
+    // Persist alongside the draft so the dots survive file/repo switches.
+    useAppStore.getState().setDraftEdits(draftKey, [...out]);
   };
   const onEditorDoc = (t: string) => {
     const countChanged = t.split("\n").length !== newText.split("\n").length;

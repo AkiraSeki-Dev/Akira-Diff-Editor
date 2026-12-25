@@ -104,6 +104,13 @@ interface AppState {
    */
   drafts: Record<string, string>;
   setDraft: (key: string, text: string) => void;
+  /**
+   * New-file line numbers edited in-app, keyed by the same
+   * `${repoPath}::${filePath}` as `drafts` — the gutter's yellow dots.
+   * Cleared with the draft.
+   */
+  draftEdits: Record<string, number[]>;
+  setDraftEdits: (key: string, lines: number[]) => void;
   clearDraft: (key: string) => void;
   /**
    * Line-level commit selection for the open working-changes diff. The
@@ -212,6 +219,7 @@ export const useAppStore = create<AppState>((set) => ({
   diff: [],
   dirtyFile: null,
   drafts: {},
+  draftEdits: {},
   lineSel: null,
   diffReloadNonce: 0,
   historyCommit: null,
@@ -327,12 +335,16 @@ export const useAppStore = create<AppState>((set) => ({
   setDirtyFile: (p) => set({ dirtyFile: p }),
   setDraft: (key, text) =>
     set((s) => (s.drafts[key] === text ? {} : { drafts: { ...s.drafts, [key]: text } })),
+  setDraftEdits: (key, lines) =>
+    set((s) => ({ draftEdits: { ...s.draftEdits, [key]: lines } })),
   clearDraft: (key) =>
     set((s) => {
-      if (!(key in s.drafts)) return {};
+      if (!(key in s.drafts) && !(key in s.draftEdits)) return {};
       const drafts = { ...s.drafts };
       delete drafts[key];
-      return { drafts };
+      const draftEdits = { ...s.draftEdits };
+      delete draftEdits[key];
+      return { drafts, draftEdits };
     }),
   setLineSel: (l) => set({ lineSel: l }),
   bumpDiffReload: () =>
