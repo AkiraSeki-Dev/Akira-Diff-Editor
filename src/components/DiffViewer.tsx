@@ -731,16 +731,6 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
   const isTickOn = (side: Side, n: number): boolean =>
     selMode ? (side === "add" ? selAdd : selDel).has(n) : true;
 
-  /** True when every line of the changed block containing `n` is ticked. */
-  const blockAllOn = (side: Side, n: number): boolean => {
-    if (!selMode) return true;
-    const sel = side === "add" ? selAdd : selDel;
-    const set = side === "add" ? addLines : delLines;
-    const [lo, hi] = blockRange(set, n);
-    for (let x = lo; x <= hi; x++) if (!sel.has(x)) return false;
-    return true;
-  };
-
   /** First user interaction: make the (default-all-ticked) selection
       explicit so toggles can un-tick lines. */
   const beginExplicit = () => {
@@ -1155,19 +1145,12 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     if (it.t === "gap") return <GutterBar key={it.key} />;
     const oDel = it.o != null && delLines.has(it.o);
     const nAdd = it.n != null && addLines.has(it.n);
-    // The block's tick renders on the first row of the run.
-    const oTick =
-      oDel &&
-      it.o != null &&
-      isTickOn("del", it.o) &&
-      !delLines.has(it.o - 1) &&
-      blockAllOn("del", it.o);
-    const nTick =
-      nAdd &&
-      it.n != null &&
-      isTickOn("add", it.n) &&
-      !addLines.has(it.n - 1) &&
-      blockAllOn("add", it.n);
+    // The block's tick marks the first row of each changed run — always
+    // shown, per side, so one-side-only blocks (del-only / add-only) get
+    // their own tick too. Ticked state is conveyed by the cell tint, not
+    // by the tick.
+    const oTick = oDel && it.o != null && !delLines.has(it.o - 1);
+    const nTick = nAdd && it.n != null && !addLines.has(it.n - 1);
     return (
       <GutterRow
         key={it.key}
