@@ -919,17 +919,41 @@ pub(crate) fn reveal_in_explorer(path: String) -> Result<(), String> {
         // Explorer's /select rejects mixed / and \ separators (it just
         // opens the desktop) — normalize to backslashes first.
         let path = path.replace('/', "\\");
-        // Explorer needs the path quoted when it has spaces. Pass
-        // /select,"path" as ONE argument: the CreateProcess escaping
-        // keeps the quotes around the path (not the whole argument),
-        // which is the form explorer requires. Routing this through
-        // cmd mangles the nested quotes and explorer falls back to the
-        // desktop.
+        // Explorer fails silently (opens Documents/Desktop) for missing
+        // paths — surface the attempted path instead.
+        if !std::path::Path::new(&path).exists() {
+            return Err(format!("path does not exist: {path}"));
+        }
+        // With no explorer window open, a direct /select launch also
+        // spawns a stray default (Documents) window in front of the
+        // right one. So: start a plain explorer first (no-op when one
+        // is already running), then — on a background thread, once the
+        // shell process is up — send /select,"path" as ONE argument
+        // (CreateProcess escaping keeps the quotes around the path,
+        // the form explorer requires for spaces).
         std::process::Command::new("explorer.exe")
-            .arg(format!("/select,\"{}\"", path))
             .spawn()
-            .map(|_| ())
-            .map_err(|e| format!("failed to open explorer: {e}"))
+            .map_err(|e| format!("failed to open explorer: {e}"))?;
+        std::thread::spawn(move || {
+            for _ in 0..50 {
+                let up = std::process::Command::new("tasklist")
+                    .args(["/FI", "IMAGENAME eq explorer.exe", "/NH"])
+                    .output()
+                    .map(|o| {
+                        String::from_utf8_lossy(&o.stdout)
+                            .contains("explorer.exe")
+                    })
+                    .unwrap_or(true);
+                if up {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            let _ = std::process::Command::new("explorer.exe")
+                .arg(format!("/select,\"{}\"", path))
+                .spawn();
+        });
+        Ok(())
     }
     #[cfg(not(windows))]
     {
