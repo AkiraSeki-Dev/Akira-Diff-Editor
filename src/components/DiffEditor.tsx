@@ -30,11 +30,21 @@ import type { CharRange } from "../lib/worddiff";
  *
  * Row-lock with the left pane and the gutter: the editor's doc lines are the
  * new file's lines in order, and a pure-delete position (an aligned row with
- * no new line) is painted as a 20px spacer bar via a block line widget, so
- * every rendered row lines up 1:1 with the left pane's rows and one scrollbar
- * worth of pixels keeps the columns in step.
+ * no new line) is painted as a 20px gap — as padding on the adjacent real
+ * line, NOT as a separate element between lines — so every rendered row
+ * lines up 1:1 with the left pane's rows and one scrollbar worth of pixels
+ * keeps the columns in step.
  *
- * The decoration set (add-line tints, word marks, spacer bars, the
+ * Why padding, not a block line widget: a widget between two lines has its
+ * own document position at the newline, and a click at the end of the upper
+ * line that drifts a few px into the widget band becomes a micro-drag whose
+ * selection spans the newline — the next keystroke then *replaces* that
+ * newline and joins two lines. With the gap as the upper line's own
+ * padding, the whole band belongs to that line: any click in it resolves to
+ * one unambiguous position on that line, so nothing a single keystroke
+ * replaces can ever contain a newline.
+ *
+ * The decoration set (add-line tints, word marks, gap padding, the
  * "no newline at end of file" note, the hunk-jump flash) is rebuilt from the
  * shared aligned model whenever it changes; user edits flow back through
  * `onDoc` and the model regrows on the parent's next render.
@@ -58,30 +68,44 @@ interface DecoSpec {
 
 const decoChange = Annotation.define<DecoSpec>();
 
+/** One pure-delete row = one 20px gap. */
+const GAP_PX = (k: number) => `${k * 20}px`;
+
 /**
  * Build the right pane's decoration set from the aligned model. Doc line k
  * is the k-th aligned row that has a new line (invariant: the non-null n
  * values are exactly 1..newLen in row order), so we walk the model keeping a
- * doc-line counter; rows without a new line become spacer bars.
+ * doc-line counter. Rows without a new line become gap padding on the
+ * adjacent real line: a run of deletions *before* the first line pads line 1
+ * on top, a run *between* lines pads the upper line on the bottom, and a run
+ * *after* the last line pads the last line on the bottom.
  */
 function buildDeco(state: EditorState, spec: DecoSpec): DecorationSet {
   const { aligned, wordN, wordSel, addSet, flash } = spec;
   const decos: Range<Decoration>[] = [];
   let docL = 0;
+  let gap = 0; // pure-delete rows seen since the last real line
   for (const row of aligned) {
     if (row.n == null) {
-      if (docL >= state.doc.lines) break;
-      const pos = docL === 0 ? 0 : state.doc.line(docL).to;
-      decos.push(
-        Decoration.widget(
-          { widget: new SpacerWidget(), block: true, side: 1 },
-        ).range(pos)
-      );
+      gap++;
       continue;
     }
+    if (docL >= state.doc.lines) break;
     docL++;
-    if (docL > state.doc.lines) break;
     const line = state.doc.line(docL);
+    if (gap > 0) {
+      const pad = GAP_PX(gap);
+      const attrs = {
+        style: `--gap: ${pad}; ` +
+          (docL === 1 ? `padding-top: ${pad};` : `padding-bottom: ${pad};`),
+      };
+      const gapCls = docL === 1 ? "cm-gapt" : "cm-gapb";
+      const target = docL === 1 ? line.from : state.doc.line(docL - 1).from;
+      decos.push(
+        Decoration.line({ class: gapCls, attributes: attrs }).range(target)
+      );
+      gap = 0;
+    }
     const cls =
       (addSet.has(docL) ? "cm-add" : "") + (flash === docL ? " cm-flash" : "");
     if (cls) decos.push(Decoration.line({ class: cls.trim() }).range(line.from));
@@ -113,6 +137,16 @@ function buildDeco(state: EditorState, spec: DecoSpec): DecorationSet {
         )
       );
   }
+  if (gap > 0 && docL > 0) {
+    // Deletions after the last real line: pad the last line on the bottom.
+    const pad = GAP_PX(gap);
+    decos.push(
+      Decoration.line({
+        class: "cm-gapb",
+        attributes: { style: `--gap: ${pad}; padding-bottom: ${pad};` },
+      }).range(state.doc.line(docL).from)
+    );
+  }
   return Decoration.set(decos, true);
 }
 
@@ -125,21 +159,6 @@ const decoField = StateField.define<DecorationSet>({
     return deco;
   },
 });
-
-/** 20px empty bar where the new side has no line (a pure delete). */
-class SpacerWidget extends WidgetType {
-  eq() {
-    return true;
-  }
-  toDOM() {
-    const d = document.createElement("div");
-    d.className = "cm-spacer";
-    return d;
-  }
-  ignoreEvent() {
-    return true;
-  }
-}
 
 /** "⊘ No newline at end of file" marker after the line's text. */
 class NoteWidget extends WidgetType {

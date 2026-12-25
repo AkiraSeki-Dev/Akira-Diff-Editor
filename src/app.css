@@ -1699,12 +1699,28 @@ body.resizing-col * {
 .diff-cm-host .cm-word-sel {
   background: #2ea043;
 }
-/* Spacer bar: 20px placeholder where the new side has no line (a pure
-   delete) — mirrors .diff-row.diff-empty. Consecutive left-only lines
-   stack these, so keep it plain (a pattern reads badly in a stack). */
-.diff-cm-host .cm-spacer {
-  height: 20px;
-  background: color-mix(in srgb, var(--color-text-tertiary) 10%, transparent);
+/* Left-only (pure delete) gap: 20px per deleted line, painted as padding
+   on the adjacent real line (see DiffEditor.buildDeco) rather than as a
+   separate element between lines. The band is a background-image so the
+   line's own tint (.cm-add's background-color) still shows in the text
+   area and only the padding band gets the muted bar colour. Kept plain —
+   a run of stacked left-only lines should read as one quiet band. */
+.diff-cm-host .cm-line.cm-gapb {
+  background-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent calc(100% - var(--gap)),
+    color-mix(in srgb, var(--color-text-tertiary) 10%, transparent)
+      calc(100% - var(--gap))
+  );
+}
+.diff-cm-host .cm-line.cm-gapt {
+  background-image: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--color-text-tertiary) 10%, transparent) 0,
+    color-mix(in srgb, var(--color-text-tertiary) 10%, transparent) var(--gap),
+    transparent var(--gap)
+  );
 }
 /* "\ No newline at end of file" marker — mirrors .diff-note. */
 .diff-cm-host .cm-note {
