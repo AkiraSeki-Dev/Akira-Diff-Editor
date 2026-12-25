@@ -1101,7 +1101,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
             >
               Mark conflict resolved
             </button>
-          ) : selTargets.length > 1 && !isSvn ? (
+          ) : selTargets.length > 1 ? (
             <>
               <button
                 className="ctx-menu-item"
@@ -1149,7 +1149,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
               >
                 {ctxMenu.file.indexStatus === "?" ||
                 (isSvn && ctxMenu.file.worktreeStatus === "?")
-                  ? "Delete file"
+                  ? "Discard file"
                   : "Discard changes"}
               </button>
             )
