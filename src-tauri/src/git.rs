@@ -916,6 +916,9 @@ fn repo_ref_file_sync(
 pub(crate) fn reveal_in_explorer(path: String) -> Result<(), String> {
     #[cfg(windows)]
     {
+        // Explorer's /select rejects mixed / and \ separators (it just
+        // opens the desktop) — normalize to backslashes first.
+        let path = path.replace('/', "\\");
         // Explorer needs the path quoted when it has spaces. Pass
         // /select,"path" as ONE argument: the CreateProcess escaping
         // keeps the quotes around the path (not the whole argument),
