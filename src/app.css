@@ -1699,8 +1699,9 @@ body.resizing-col * {
 .diff-cm-host .cm-word-sel {
   background: #2ea043;
 }
-/* Spacer bar: 20px empty row where the new side has no line (a pure
-   delete) — mirrors .diff-row.diff-empty. */
+/* Spacer bar: 20px placeholder where the new side has no line (a pure
+   delete) — mirrors .diff-row.diff-empty. Consecutive left-only lines
+   stack these, so keep it plain (a pattern reads badly in a stack). */
 .diff-cm-host .cm-spacer {
   height: 20px;
   background: color-mix(in srgb, var(--color-text-tertiary) 10%, transparent);

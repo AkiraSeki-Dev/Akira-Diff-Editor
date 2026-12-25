@@ -242,7 +242,10 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
         if (l.kind === "del" && l.oldLine != null) dels.add(l.oldLine);
       }
       setDiffLines(diff);
-      diffSigRef.current = diffSig(diff);
+      diffLinesRef.current = diff;
+      diffSigRef.current = fullSig(diff, adds, dels);
+      lastNewTextRef.current = newSide;
+      appMarkedRef.current = new Set();
       setNewText(newSide);
       setOldText(oldSide);
       setAddLines(adds);
@@ -254,6 +257,7 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
       if (!commit) {
         const draft = useAppStore.getState().drafts[draftKey];
         if (draft != null && draft !== newSide) {
+          lastNewTextRef.current = draft;
           setNewText(draft);
           setDirty(true);
           setDirtyFile(path);
@@ -352,19 +356,23 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
   const oldLen = oldLines.length;
   const newLen = newLines.length;
 
-  const aligned = useMemo<AlnRow[]>(() => {
+  const buildAlignedModel = (
+    dl: DiffLine[],
+    oLen: number,
+    nLen: number
+  ): AlnRow[] => {
     const out: AlnRow[] = [];
     const hunkIdxs: number[] = [];
-    for (let i = 0; i < diffLines.length; i++)
-      if (diffLines[i].kind === "hunk") hunkIdxs.push(i);
+    for (let i = 0; i < dl.length; i++)
+      if (dl[i].kind === "hunk") hunkIdxs.push(i);
     if (hunkIdxs.length === 0) {
       // No hunks at all — pair the two files up straight (identical, or a
       // synthesized all-adds diff for untracked files).
-      const k = Math.max(oldLen, newLen);
+      const k = Math.max(oLen, nLen);
       for (let i = 0; i < k; i++)
         out.push({
-          o: i < oldLen ? i + 1 : null,
-          n: i < newLen ? i + 1 : null,
+          o: i < oLen ? i + 1 : null,
+          n: i < nLen ? i + 1 : null,
         });
       return out;
     }
@@ -372,8 +380,8 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     let n = 0;
     // Unchanged stretch between where we are and where the next hunk starts.
     const gap = (oldCount: number, newCount: number) => {
-      const oc = Math.max(0, Math.min(oldCount, oldLen - o));
-      const nc = Math.max(0, Math.min(newCount, newLen - n));
+      const oc = Math.max(0, Math.min(oldCount, oLen - o));
+      const nc = Math.max(0, Math.min(newCount, nLen - n));
       const k = Math.max(oc, nc);
       for (let i = 0; i < k; i++)
         out.push({
@@ -442,14 +450,14 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
       addRun = [];
     };
     for (const h of hunkIdxs) {
-      const hd = diffLines[h];
+      const hd = dl[h];
       // Hunk headers are stored as (start-1) — the number of lines before
       // the hunk — and we have already consumed o/n of those.
       flush();
       gap((hd.oldLine ?? 0) - o, (hd.newLine ?? 0) - n);
       let i = h + 1;
-      while (i < diffLines.length && diffLines[i].kind !== "hunk") {
-        const l = diffLines[i];
+      while (i < dl.length && dl[i].kind !== "hunk") {
+        const l = dl[i];
         if (l.kind === "context") {
           flush();
           o = l.oldLine ?? o + 1;
@@ -477,13 +485,18 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
       }
     }
     flush();
-    gap(oldLen - o, newLen - n);
+    gap(oLen - o, nLen - n);
     return out;
-    // Depends on line COUNTS, not the line text, so typing inside a line
-    // never restructures the rows (only Enter/Backspace do). The pairing
-    // uses the current text at the moment the structure last changed.
+  };
+
+  // Depends on line COUNTS, not the line text, so typing inside a line
+  // never restructures the rows (only Enter/Backspace do). The pairing
+  // uses the current text at the moment the structure last changed.
+  const aligned = useMemo(
+    () => buildAlignedModel(diffLines, oldLen, newLen),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [diffLines, oldLen, newLen]);
+    [diffLines, oldLen, newLen]
+  );
 
   const toggleGap = useCallback((idx: number) => {
     setExpGaps((prev) => {
@@ -926,46 +939,196 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
   // Git repos re-diff through git itself (diff --no-index) so the alignment
   // matches the load-time diff; the in-app LCS breaks ties differently.
   // SVN (and any git failure) falls back to the in-app diff.
+  // The diff currently on screen, kept in a ref so a debounced re-diff can
+  // merge against the exact structure the user is looking at (the state
+  // captured in a timer closure is one render stale).
+  const diffLinesRef = useRef<DiffLine[]>([]);
+  // The editor document as last seen by onEditorDoc — the "before" side of
+  // the text comparison the same-count merge keys on.
+  const lastNewTextRef = useRef("");
+  // New-side line numbers that THIS session turned into changes by editing
+  // a previously-unchanged line. Rows git's load-time diff already flagged
+  // are never in this set, so unmarking can only revert in-app edits — it
+  // can never touch a genuine load-time change that merely has identical
+  // text on both sides (a moved line).
+  const appMarkedRef = useRef<Set<number>>(new Set());
+
+  /**
+   * Update the on-screen diff after a same-line-count edit, keyed on the
+   * DOCUMENT TEXT rather than a fresh git diff. A fresh whole-file
+   * re-diff re-aligns duplicate or near-duplicate lines (two blank lines
+   * are interchangeable) and can express the very same edit with
+   * different line numbers — trusting fresh's numbers would tint rows the
+   * user never touched (git's re-alignment, not their change). Comparing
+   * the document before/after instead finds exactly the lines the user
+   * did touch:
+   *   - a row the user edited that was unchanged (a context row or a gap
+   *     row between hunks) keeps its exact row; its numbers join the
+   *     add/del sets so it tints as a changed pair and tick/commit/
+   *     discard can reach it;
+   *   - a row whose text matches the old side again (the user undid their
+   *     in-app edit) is unmarked again;
+   *   - everything else is untouched, so the row model cannot move.
+   * The diff entries themselves never change for a same-count edit
+   * (kinds and numbers are stable), so the aligned model and the gutter
+   * stay exactly what was on screen. Returns null only if the line counts
+   * disagree (defensive — the caller then falls back to a raw re-diff).
+   */
+  const mergeSameCount = (
+    prevNew: string,
+    text: string,
+    oldBase: string,
+    onScreen: DiffLine[]
+  ): {
+    dl: DiffLine[];
+    adds: Set<number>;
+    dels: Set<number>;
+    markedN: number[];
+    markedO: number[];
+  } | null => {
+    const prevSegs = prevNew.split("\n");
+    const segs = text.split("\n");
+    if (prevSegs.length !== segs.length) return null;
+    const oldSegs = oldBase.split("\n");
+    const adds = new Set<number>();
+    const dels = new Set<number>();
+    for (const l of onScreen) {
+      if (l.kind === "add" && l.newLine != null) adds.add(l.newLine);
+      if (l.kind === "del" && l.oldLine != null) dels.add(l.oldLine);
+    }
+    const markedN: number[] = [];
+    const markedO: number[] = [];
+    for (const r of buildAlignedModel(onScreen, oldSegs.length, segs.length)) {
+      const n = r.n;
+      if (n == null) continue;
+      const o = r.o;
+      if (adds.has(n)) {
+        // Already a changed row — typing there changes nothing
+        // structural. Unmark only rows THIS session marked, and only
+        // once the user's edit is undone (text matches the old side).
+        if (
+          o != null &&
+          appMarkedRef.current.has(n) &&
+          oldSegs[o - 1] === segs[n - 1]
+        ) {
+          dels.delete(o);
+          adds.delete(n);
+          appMarkedRef.current.delete(n);
+        }
+        continue;
+      }
+      if (o == null) continue; // unchanged row with no old counterpart
+      if (oldSegs[o - 1] !== segs[n - 1]) {
+        // The user edited a line that was unchanged. Keep the row it
+        // occupied and flag both numbers so it tints as a changed pair.
+        dels.add(o);
+        adds.add(n);
+        appMarkedRef.current.add(n);
+        markedN.push(n);
+        markedO.push(o);
+      }
+    }
+    return { dl: onScreen, adds, dels, markedN, markedO };
+  };
+
+  /** "Is this a no-op?" signature: structure (kind + line numbers) plus
+      the add/del line sets — an edited context line keeps its context
+      entry (same structure) but its numbers join the sets, so the sets
+      are part of the signature. Line TEXT is deliberately excluded: the
+      panes, rebuild and word highlights all read the live text state,
+      never dl.text, so a within-line keystroke on an already-changed
+      line stays a no-op and the row model is not rebuilt. */
+  const fullSig = (
+    dl: DiffLine[],
+    adds: Set<number>,
+    dels: Set<number>
+  ) =>
+    diffSig(dl) +
+    "|" +
+    [...adds].sort((a, b) => a - b).join(",") +
+    "|" +
+    [...dels].sort((a, b) => a - b).join(",");
+
   // baseText defaults to the current oldText state, but load() must pass
   // the freshly fetched side — the state closure is one render stale there
   // (still the previous file) and would diff the draft against the wrong
   // base, reading the whole file as one giant change.
-  const applyRediff = async (text: string, baseText: string = oldText) => {
+  // sameCount: the edit kept the line count — merge onto the on-screen
+  // structure keyed on the document text (see mergeSameCount). No fresh
+  // diff is computed at all, so git's re-alignment of duplicate lines
+  // cannot re-pair rows.
+  // prevNew: the document text before this edit (the comparison's
+  // "before" side).
+  const applyRediff = async (
+    text: string,
+    baseText: string = oldText,
+    sameCount = false,
+    prevNew: string = ""
+  ) => {
     const seq = ++rediffSeq.current;
     const gen = genRef.current;
-    // The old side comes from disk (svn cat: CRLF on Windows) while the
-    // editor normalises to LF — without this the LCS matches no line and
-    // the whole file reads as one giant change.
-    const norm = (t: string) => t.replace(/\r\n/g, "\n");
-    let dl: ReturnType<typeof textDiff>;
-    if (isSvn) {
-      dl = textDiff(norm(baseText), norm(text));
+    let dl: DiffLine[];
+    let adds: Set<number>;
+    let dels: Set<number>;
+    let markedN: number[] = [];
+    let markedO: number[] = [];
+    const m = sameCount
+      ? mergeSameCount(prevNew, text, baseText, diffLinesRef.current)
+      : null;
+    if (m) {
+      dl = m.dl;
+      adds = m.adds;
+      dels = m.dels;
+      markedN = m.markedN;
+      markedO = m.markedO;
     } else {
-      try {
-        dl = await git.diffTexts(baseText, text);
-      } catch {
-        dl = textDiff(norm(baseText), norm(text));
+      // The old side comes from disk (svn cat: CRLF on Windows) while the
+      // editor normalises to LF — without this the LCS matches no line and
+      // the whole file reads as one giant change.
+      const norm = (t: string) => t.replace(/\r\n/g, "\n");
+      let fresh: ReturnType<typeof textDiff>;
+      if (isSvn) {
+        fresh = textDiff(norm(baseText), norm(text));
+      } else {
+        try {
+          fresh = await git.diffTexts(baseText, text);
+        } catch {
+          fresh = textDiff(norm(baseText), norm(text));
+        }
+      }
+      if (seq !== rediffSeq.current || genRef.current !== gen) return;
+      // A raw re-diff owns the structure now — the session's in-app marks
+      // are either already expressed by git or stale (numbers shifted).
+      appMarkedRef.current = new Set();
+      dl = fresh;
+      adds = new Set<number>();
+      dels = new Set<number>();
+      for (const l of fresh) {
+        if (l.kind === "add" && l.newLine != null) adds.add(l.newLine);
+        if (l.kind === "del" && l.oldLine != null) dels.add(l.oldLine);
       }
     }
-    if (seq !== rediffSeq.current || genRef.current !== gen) return;
     // A within-line edit (or any edit that doesn't restructure the diff)
-    // yields the same add/del/context rows as what's already on screen.
-    // Re-applying it forces a fresh aligned model plus an editor decoration
-    // rebuild for no visual change, and that churn can desync the row lock.
-    // The word-level highlights already refresh from the new text via the
-    // wordMap, so skip the state update when the structure is unchanged.
-    const sig = diffSig(dl);
+    // yields the same structure plus sets as what's already on screen.
+    // Re-applying it forces a fresh aligned model plus an editor
+    // decoration rebuild for no visual change, and that churn can desync
+    // the row lock. The word-level highlights already refresh from the
+    // new text via the wordMap, so skip the state update when the
+    // structure is unchanged.
+    const sig = fullSig(dl, adds, dels);
     if (sig === diffSigRef.current) return;
     diffSigRef.current = sig;
-    const adds = new Set<number>();
-    const dels = new Set<number>();
-    for (const l of dl) {
-      if (l.kind === "add" && l.newLine != null) adds.add(l.newLine);
-      if (l.kind === "del" && l.oldLine != null) dels.add(l.oldLine);
-    }
+    diffLinesRef.current = dl;
     setDiffLines(dl);
     setAddLines(adds);
     setDelLines(dels);
+    // A row that just became changed because the user edited it is ticked
+    // on by default — their edit is clearly meant to be committed — once
+    // explicit line selection is active.
+    if (selMode) {
+      if (markedN.length) setSelAdd((prev) => new Set([...prev, ...markedN]));
+      if (markedO.length) setSelDel((prev) => new Set([...prev, ...markedO]));
+    }
   };
   const rediffSeq = useRef(0);
   const rediffTimer = useRef<number | null>(null);
@@ -984,6 +1147,7 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
         nt: st.lineAt(Math.min(t, st.length)).number,
       });
     });
+
     const out = new Set<number>();
     for (const m of appEditedRef.current) {
       let x = m;
@@ -1024,6 +1188,10 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
       .setDraftLineOrig(draftKey, Object.fromEntries(orig));
   };
   const onEditorDoc = (t: string) => {
+    // The document before this edit — the "before" side of the
+    // same-count merge's text comparison.
+    const prevNew = lastNewTextRef.current;
+    lastNewTextRef.current = t;
     const countChanged = t.split("\n").length !== newText.split("\n").length;
     setNewText(t);
     // Park the edit in the store so it survives file/repo switches.
@@ -1050,7 +1218,10 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
       rediffTimer.current = window.setTimeout(() => {
         rediffTimer.current = null;
         if (genRef.current !== gen) return; // file reloaded in the meantime
-        applyRediff(t);
+        // Same line count — merge onto the on-screen structure keyed on
+        // the document text (see mergeSameCount). No fresh git diff, so
+        // rows cannot re-pair.
+        applyRediff(t, oldText, true, prevNew);
       }, 350);
     }
   };
@@ -1187,27 +1358,36 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
    */
   const rebuild = (forCommit: boolean) => {
     const out: string[] = [];
-    for (const l of diffLines) {
-      if (l.kind === "hunk" || l.kind === "note") continue;
-      if (l.kind === "context") {
-        const nl = l.newLine;
-        const ol = l.oldLine;
-        out.push(
-          nl != null
-            ? newLines[nl - 1] ?? ""
-            : ol != null
-              ? oldLines[ol - 1] ?? ""
-              : l.text
-        );
-      } else if (l.kind === "add") {
-        const nl = l.newLine;
-        if (nl != null && (forCommit ? isTickOn("add", nl) : !isTickOn("add", nl)))
-          out.push(newLines[nl - 1] ?? "");
-      } else if (l.kind === "del") {
-        const ol = l.oldLine;
-        if (ol != null && (forCommit ? !isTickOn("del", ol) : isTickOn("del", ol)))
-          out.push(oldLines[ol - 1] ?? "");
+    // Walk the aligned model, not the sparse diff: the model covers every
+    // line of the new file, including the unchanged stretches BETWEEN
+    // hunks that the sparse diff elides (walking the diff alone would
+    // silently drop them from the rebuilt file).
+    for (const it of aligned) {
+      const n = it.n;
+      const o = it.o;
+      if (n == null) {
+        // Pure-delete row: no new-side line. The old line survives only
+        // when its change is NOT part of the result.
+        if (o != null && (forCommit ? !isTickOn("del", o) : isTickOn("del", o)))
+          out.push(oldLines[o - 1] ?? "");
+        continue;
       }
+      if (!addLines.has(n)) {
+        // Unchanged row — new-side text as-is (a line the user edited in
+        // the app is in addLines, so it takes the changed-pair path).
+        out.push(newLines[n - 1] ?? "");
+        continue;
+      }
+      if (o == null) {
+        // Pure-add row: present only when its change is in the result.
+        if (forCommit ? isTickOn("add", n) : !isTickOn("add", n))
+          out.push(newLines[n - 1] ?? "");
+        continue;
+      }
+      // Changed pair: keep the user's text when the change is in the
+      // result, otherwise restore the old text.
+      const keepNew = forCommit ? isTickOn("add", n) : !isTickOn("add", n);
+      out.push(keepNew ? (newLines[n - 1] ?? "") : (oldLines[o - 1] ?? ""));
     }
     let s = out.join("\n");
     if (out.length > 0 && newText.endsWith("\n")) s += "\n";
@@ -1263,6 +1443,7 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     delLines,
     path,
     diffLines,
+    aligned,
     newText,
   ]);
 
