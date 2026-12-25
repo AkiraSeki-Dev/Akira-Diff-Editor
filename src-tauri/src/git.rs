@@ -911,6 +911,48 @@ fn repo_ref_file_sync(
     run_git(Some(&repo), &[arg("show"), arg(&spec)])
 }
 
+/// True once a visible explorer browser window exists (class
+/// CabinetWClass / ExplorerW). The explorer *process* can be up well
+/// before its first window is, and a /select sent in that gap lands in
+/// a stray default window.
+#[cfg(windows)]
+fn explorer_window_visible() -> bool {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use windows::core::BOOL;
+    use windows::Win32::Foundation::{HWND, LPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetClassNameW, IsWindowVisible,
+    };
+
+    // Function pointers can't capture, so the hit flag is thread-local,
+    // written by the callback and read back after the enumeration.
+    thread_local! {
+        static FOUND: AtomicBool = const { AtomicBool::new(false) };
+    }
+    extern "system" fn probe(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let _ = lparam;
+        unsafe {
+            if IsWindowVisible(hwnd).as_bool() {
+                let mut buf = [0u16; 256];
+                let n = GetClassNameW(hwnd, &mut buf);
+                if n > 0 {
+                    let cls = String::from_utf16_lossy(&buf[..n as usize]);
+                    if cls == "CabinetWClass" || cls == "ExplorerW" {
+                        FOUND.with(|f| f.store(true, Ordering::SeqCst));
+                        return BOOL(0);
+                    }
+                }
+            }
+        }
+        BOOL(1)
+    }
+    FOUND.with(|f| f.store(false, Ordering::SeqCst));
+    unsafe {
+        let _ = EnumWindows(Some(probe), LPARAM(0));
+    }
+    FOUND.with(|f| f.load(Ordering::SeqCst))
+}
+
 /// Reveal a path in the file manager — files are selected in their folder.
 #[tauri::command]
 pub(crate) fn reveal_in_explorer(path: String) -> Result<(), String> {
@@ -925,30 +967,27 @@ pub(crate) fn reveal_in_explorer(path: String) -> Result<(), String> {
             return Err(format!("path does not exist: {path}"));
         }
         // With no explorer window open, a direct /select launch also
-        // spawns a stray default (Documents) window in front of the
-        // right one. So: start a plain explorer first (no-op when one
-        // is already running), then — on a background thread, once the
-        // shell process is up — send /select,"path" as ONE argument
-        // (CreateProcess escaping keeps the quotes around the path,
-        // the form explorer requires for spaces).
+        // spawns a stray default (Documents/Home) window in front of
+        // the right one. So: start a plain explorer first (no-op when
+        // one is already open), then — on a background thread, once a
+        // real explorer WINDOW is visible (the process existing is not
+        // enough; it still takes a couple of seconds) — send
+        // /select,"path" as ONE argument (CreateProcess escaping keeps
+        // the quotes around the path, the form explorer requires for
+        // spaces).
         std::process::Command::new("explorer.exe")
             .spawn()
             .map_err(|e| format!("failed to open explorer: {e}"))?;
         std::thread::spawn(move || {
-            for _ in 0..50 {
-                let up = std::process::Command::new("tasklist")
-                    .args(["/FI", "IMAGENAME eq explorer.exe", "/NH"])
-                    .output()
-                    .map(|o| {
-                        String::from_utf8_lossy(&o.stdout)
-                            .contains("explorer.exe")
-                    })
-                    .unwrap_or(true);
-                if up {
+            for _ in 0..60 {
+                if explorer_window_visible() {
                     break;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(100));
             }
+            // A beat for the fresh window to settle before it handles
+            // the select.
+            std::thread::sleep(std::time::Duration::from_millis(300));
             let _ = std::process::Command::new("explorer.exe")
                 .arg(format!("/select,\"{}\"", path))
                 .spawn();
