@@ -139,6 +139,12 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
   // The right pane's CodeMirror view — its scroller is the single scrollbar
   // in working mode (row-locked with the left pane and gutter).
   const cmViewRef = useRef<EditorView | null>(null);
+  // Right-click context menu on the working-copy pane ("use left …").
+  const [ctxMenu, setCtxMenu] = useState<{
+    x: number;
+    y: number;
+    items: { label: string; run: () => void }[];
+  } | null>(null);
   const setCmView = useCallback((v: EditorView | null) => {
     cmViewRef.current = v;
   }, []);
@@ -923,6 +929,87 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     []
   );
 
+  // ----- right-click "use the other side" ---------------------------------
+  // New-file line -> paired old-file line (positional pairing, same as the
+  // rows). Only lines that actually have an opposite side can adopt it.
+  const newRowToOld = useMemo(() => {
+    const m = new Map<number, number>();
+    for (const r of aligned) if (r.n != null && r.o != null) m.set(r.n, r.o);
+    return m;
+  }, [aligned]);
+
+  /** Replace a slice of a working-copy line with the original's
+      counterpart. wordIdx null = the whole line; otherwise the i-th
+      word-diff range on both sides (they are computed in pair order).
+      Dispatching into the editor flows through onEditorDoc -> re-diff. */
+  const useLeft = (lineNo: number, o: number, wordIdx: number | null) => {
+    const view = cmViewRef.current;
+    if (!view) return;
+    const line = view.state.doc.line(lineNo);
+    const oldLine = oldLines[o - 1] ?? "";
+    let from = line.from;
+    let to = line.to - 1;
+    let insert = oldLine;
+    if (wordIdx != null) {
+      const nr = wordMap.n.get(lineNo)?.[wordIdx];
+      const or = wordMap.o.get(o)?.[wordIdx];
+      if (!nr || !or) return;
+      from = line.from + nr[0];
+      to = line.from + nr[1];
+      insert = oldLine.slice(or[0], or[1]);
+    }
+    view.dispatch({ changes: { from, to, insert } });
+    setCtxMenu(null);
+  };
+
+  const onRightContextMenu = (e: React.MouseEvent) => {
+    if (commit) return;
+    const view = cmViewRef.current;
+    if (!view) return;
+    const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
+    if (pos == null) return;
+    const lineNo = view.state.doc.lineAt(pos).number;
+    if (!addLines.has(lineNo)) return; // only changed (added) lines
+    const o = newRowToOld.get(lineNo);
+    if (o == null) return; // pure add, no opposite line to adopt
+    e.preventDefault();
+    const line = view.state.doc.line(lineNo);
+    const off = pos - line.from;
+    const ranges = wordMap.n.get(lineNo);
+    const wi = ranges
+      ? ranges.findIndex(([s, en]) => off >= s && off < en)
+      : -1;
+    const items: { label: string; run: () => void }[] = [];
+    if (wi >= 0)
+      items.push({
+        label: "Use left words",
+        run: () => useLeft(lineNo, o, wi),
+      });
+    items.push({ label: "Use left line", run: () => useLeft(lineNo, o, null) });
+    setCtxMenu({ x: e.clientX, y: e.clientY, items });
+  };
+
+  // Close the context menu on any outside interaction or Escape.
+  useEffect(() => {
+    if (ctxMenu == null) return;
+    const close = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement)?.closest?.(".diff-ctxmenu"))
+        setCtxMenu(null);
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setCtxMenu(null);
+    };
+    const blur = () => setCtxMenu(null);
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", key);
+    window.addEventListener("blur", blur);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", key);
+      window.removeEventListener("blur", blur);
+    };
+  }, [ctxMenu]);
+
   /**
    * Rebuild the new-side content walking the diff in order.
    * forCommit: keep the ticked added lines, drop the unticked ones, and
@@ -1283,6 +1370,23 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     const to = e.relatedTarget as HTMLElement | null;
     if (!to || !to.closest(".diff-gutter")) setGHovAt(null, null);
   };
+  // Which side is which: the left pane shows the original content, the
+  // right pane the working copy — the only side you can edit.
+  const leftLabel = commit
+    ? "Before"
+    : isUntracked
+      ? "—"
+      : isStaged
+        ? "HEAD"
+        : isSvn
+          ? "Base (repository)"
+          : "Original";
+  const rightLabel = commit
+    ? `Commit ${commit.hash.slice(0, 7)}`
+    : isStaged
+      ? "Staged (index)"
+      : "Working copy";
+
   return (
     <div className="diff-view" onKeyDown={onRootKeyDown}>
       <div className="diff-view-header">
@@ -1403,7 +1507,13 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
       {!loaded ? (
         <div className="diff-placeholder">Loading…</div>
       ) : (
-        <div className="diff-split">
+        <>
+          <div className="diff-pane-labels">
+            <span className="diff-pane-label">{leftLabel}</span>
+            <span className="diff-pane-label-mid" />
+            <span className="diff-pane-label">{rightLabel}</span>
+          </div>
+          <div className="diff-split">
           {/* Left pane: old content, read-only. No scrollbar — the right
               side's is the single driver (wheel here is forwarded). */}
           <div
@@ -1451,7 +1561,10 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
             /* Working-copy mode: a real CodeMirror editor of the new file,
                 row-locked with the left pane and gutter (spacer bars paint
                 the positions where the new side has no line). */
-            <div className="diff-pane diff-pane-edit diff-pane-cm">
+            <div
+              className="diff-pane diff-pane-edit diff-pane-cm"
+              onContextMenu={onRightContextMenu}
+            >
               <DiffEditor
                 key={`${path}:${loadToken}`}
                 text={newText}
@@ -1465,6 +1578,19 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
               />
             </div>
           )}
+          </div>
+        </>
+      )}
+      {ctxMenu && (
+        <div
+          className="diff-ctxmenu"
+          style={{ left: ctxMenu.x, top: ctxMenu.y }}
+        >
+          {ctxMenu.items.map((it) => (
+            <button key={it.label} onClick={it.run}>
+              {it.label}
+            </button>
+          ))}
         </div>
       )}
     </div>

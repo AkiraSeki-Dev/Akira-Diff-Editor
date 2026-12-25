@@ -1348,6 +1348,60 @@ body.resizing-col * {
   background: #d29922;
   flex-shrink: 0;
 }
+/* Pane side labels: which side is the original, which the working copy.
+   The middle span matches the gutter width so the labels sit over their
+   panes. */
+.diff-pane-labels {
+  display: flex;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+  flex-shrink: 0;
+}
+.diff-pane-label {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 10px;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.diff-pane-label:last-child {
+  text-align: right;
+}
+.diff-pane-label-mid {
+  width: 124px;
+  flex-shrink: 0;
+}
+/* Right-click menu on the working-copy pane ("use left …"). */
+.diff-ctxmenu {
+  position: fixed;
+  z-index: 1000;
+  min-width: 160px;
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.diff-ctxmenu button {
+  text-align: left;
+  background: none;
+  border: none;
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--color-text-primary);
+  cursor: pointer;
+}
+.diff-ctxmenu button:hover {
+  background: color-mix(in srgb, var(--color-accent) 20%, transparent);
+}
 .diff-split {
   flex: 1;
   display: flex;
