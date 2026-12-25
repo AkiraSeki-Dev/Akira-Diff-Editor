@@ -510,13 +510,15 @@ export default function ChangesView({ repo, onRefresh }: Props) {
     const desc = description.trim();
     // Optional JIRA tickets (several allowed): same line, space-separated
     // (the game's one-line convention) — unless the generated summary
-    // already carries a URL.
+    // already carries a URL. SVN has no separate description — its log
+    // message is the one line only.
     const s = summary.trim();
     let firstLine = s;
     for (const u of ticketUrls(ticket)) {
       if (!firstLine.includes(u)) firstLine += ` ${u}`;
     }
-    const fullMessage = desc ? `${firstLine}\n\n${desc}` : firstLine;
+    const fullMessage =
+      isSvn || !desc ? firstLine : `${firstLine}\n\n${desc}`;
     // Line-level selection from the diff gutter: what's ticked is what
     // gets committed. `content` is the exact file text to stage.
     const partial = lineSel && lineSel.content != null ? lineSel : null;
@@ -808,13 +810,16 @@ export default function ChangesView({ repo, onRefresh }: Props) {
             disabled={autoText !== null && !summaryTouched}
             placeholder="Summary (required)"
           />
-          <textarea
-            className="commit-message"
-            rows={2}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="Description (optional)"
-          />
+          {/* SVN's log message is the single line only — no body. */}
+          {!isSvn && (
+            <textarea
+              className="commit-message"
+              rows={2}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Description (optional)"
+            />
+          )}
           <div className="commit-ticket-row">
             <input
               className="commit-ticket"
