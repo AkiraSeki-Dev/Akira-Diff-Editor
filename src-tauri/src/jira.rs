@@ -256,6 +256,73 @@ fn linked_sync(key: &str) -> Result<Vec<JiraLinkedItem>, String> {
     Ok(out)
 }
 
+/// A Jira search hit for the ticket field's type-ahead.
+#[derive(Serialize)]
+pub(crate) struct JiraSearchResult {
+    pub key: String,
+    pub summary: String,
+    pub status: String,
+}
+
+/// Fuzzy search by summary (JQL `~`), newest first — the ticket field's
+/// type-ahead so the user can find a ticket without knowing its key.
+#[tauri::command]
+pub(crate) async fn jira_search(query: String) -> Result<Vec<JiraSearchResult>, String> {
+    let q = query.trim().to_string();
+    if q.chars().count() < 2 {
+        return Ok(Vec::new());
+    }
+    crate::git::block(move || search_sync(&q)).await
+}
+
+fn search_sync(query: &str) -> Result<Vec<JiraSearchResult>, String> {
+    let (email, token) = cred_pair().map_err(|_| {
+        "No Jira Cloud credentials stored — add email + API token in Settings → AI"
+            .to_string()
+    })?;
+    // JQL string literals can't carry quotes or backslashes — strip them.
+    let cleaned: String = query
+        .chars()
+        .filter(|c| *c != '"' && *c != '\\')
+        .collect();
+    let jql = format!("summary ~ \"{}\" ORDER BY updated DESC", cleaned);
+    let url = format!("{API}/search");
+    let resp = reqwest::blocking::Client::new()
+        .post(&url)
+        .basic_auth(email.as_str(), Some(token.as_str()))
+        .json(&serde_json::json!({
+            "jql": jql,
+            "maxResults": 10,
+            "fields": ["summary", "status"]
+        }))
+        .send()
+        .map_err(|e| format!("request to Jira failed: {e}"))?;
+    let status = resp.status();
+    let text = resp.text().map_err(|e| format!("reading response: {e}"))?;
+    if status.as_u16() == 401 {
+        return Err("Jira rejected the credentials — check email + token in Settings → AI".into());
+    }
+    if !status.is_success() {
+        let tail: String = text.chars().take(160).collect();
+        return Err(format!("Jira error {status}: {tail}"));
+    }
+    #[derive(Deserialize)]
+    struct RawSearch {
+        issues: Vec<RawLinked>,
+    }
+    let raw: RawSearch =
+        serde_json::from_str(&text).map_err(|e| format!("bad Jira response: {e}"))?;
+    Ok(raw
+        .issues
+        .into_iter()
+        .map(|i| JiraSearchResult {
+            key: i.key,
+            summary: i.fields.summary.unwrap_or_default(),
+            status: i.fields.status.and_then(|s| s.name).unwrap_or_default(),
+        })
+        .collect())
+}
+
 /// Flatten an ADF (Atlassian Document Format) tree to plain text: text
 /// nodes in document order, a newline after block-level elements.
 fn adf_text(v: &serde_json::Value, out: &mut String) {

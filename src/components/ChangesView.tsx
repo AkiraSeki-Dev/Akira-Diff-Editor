@@ -6,7 +6,7 @@ import type { ChangedFile } from "../lib/git";
 import { svn } from "../lib/svn";
 import { ai, ticketUrl } from "../lib/ai";
 import { jira, ticketKey } from "../lib/jira";
-import type { JiraIssue, JiraLinkedItem } from "../lib/jira";
+import type { JiraIssue, JiraLinkedItem, JiraSearchResult } from "../lib/jira";
 
 interface Props {
   repo: RepoT;
@@ -63,6 +63,10 @@ export default function ChangesView({ repo, onRefresh }: Props) {
       input and fed to the LLM as context for Generate. */
   const [ticketIssue, setTicketIssue] = useState<JiraIssue | null>(null);
   const [ticketIssueErr, setTicketIssueErr] = useState<string | null>(null);
+  /** Type-ahead hits while the ticket field isn't a full key yet. */
+  const [ticketSearch, setTicketSearch] = useState<JiraSearchResult[] | null>(
+    null
+  );
   /** The ticket's "Linked work items" (Jira's panel) — grouped by the
       asset type each one is about. null = nothing to show yet. */
   const [ticketLinked, setTicketLinked] = useState<JiraLinkedItem[] | null>(null);
@@ -133,6 +137,30 @@ export default function ChangesView({ repo, onRefresh }: Props) {
           setTicketIssueErr(String(e));
         });
     }, 450);
+    return () => clearTimeout(t);
+  }, [ticket, jiraCreds]);
+
+  // While the field holds a partial (not yet a full key), search Jira by
+  // summary so the ticket can be found without knowing its key.
+  const searchReq = useRef(0);
+  useEffect(() => {
+    const v = ticket.trim();
+    if (!jiraCreds || v.length < 2 || ticketKey(v) !== "") {
+      setTicketSearch(null);
+      return;
+    }
+    const id = ++searchReq.current;
+    const t = setTimeout(() => {
+      jira
+        .search(v)
+        .then((res) => {
+          if (searchReq.current !== id) return;
+          setTicketSearch(res);
+        })
+        .catch(() => {
+          if (searchReq.current === id) setTicketSearch(null);
+        });
+    }, 350);
     return () => clearTimeout(t);
   }, [ticket, jiraCreds]);
 
@@ -685,6 +713,27 @@ export default function ChangesView({ repo, onRefresh }: Props) {
               </span>
             )}
           </div>
+          {ticketSearch !== null && ticketSearch.length > 0 && (
+            <div className="linked-box">
+              <div className="linked-hint">
+                Jira search · “{ticket.trim()}” — click to use
+              </div>
+              <div className="linked-list">
+                {ticketSearch.map((r) => (
+                  <div
+                    key={r.key}
+                    className="linked-row"
+                    title="Use this ticket"
+                    onClick={() => setTicket(r.key)}
+                  >
+                    <span className="linked-key">{r.key}</span>
+                    <span className="linked-sum">{r.summary}</span>
+                    <span className="linked-status">{r.status}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           {ticketLinked !== null && ticketLinked.length > 0 && (
             <div className="linked-box">
               <div className="linked-chips">

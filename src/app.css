@@ -758,6 +758,12 @@
   color: var(--color-text-primary);
   font-weight: 500;
 }
+.linked-hint {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--color-border);
+  font-size: 11px;
+  color: var(--color-text-tertiary);
+}
 .linked-list {
   overflow-y: auto;
 }

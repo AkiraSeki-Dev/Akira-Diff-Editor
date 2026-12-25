@@ -6,6 +6,13 @@ export interface JiraIssue {
   description: string;
 }
 
+/** A Jira search hit (ticket field type-ahead). */
+export interface JiraSearchResult {
+  key: string;
+  summary: string;
+  status: string;
+}
+
 /** One row of a ticket's "Linked work items" (Jira's panel). */
 export interface JiraLinkedItem {
   key: string;
@@ -40,4 +47,7 @@ export const jira = {
   issue: (key: string) => invoke<JiraIssue>("jira_issue", { key }),
   linked: (key: string) =>
     invoke<JiraLinkedItem[]>("jira_linked", { key }),
+  /** Fuzzy summary search, newest first — type-ahead for the ticket field. */
+  search: (query: string) =>
+    invoke<JiraSearchResult[]>("jira_search", { query }),
 };

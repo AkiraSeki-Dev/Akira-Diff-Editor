@@ -201,6 +201,7 @@ pub fn run() {
             jira::jira_cred_clear,
             jira::jira_issue,
             jira::jira_linked,
+            jira::jira_search,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
