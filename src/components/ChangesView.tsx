@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Repo as RepoT } from "../store/useAppStore";
-import { useAppStore } from "../store/useAppStore";
+import { displayAlias, useAppStore } from "../store/useAppStore";
 import { git } from "../lib/git";
 import type { ChangedFile } from "../lib/git";
 import { svn } from "../lib/svn";
-import { ai, ticketUrls } from "../lib/ai";
+import { ai, ticketUrl, ticketUrls } from "../lib/ai";
 import { jira, ticketKey, ticketKeys } from "../lib/jira";
 import type { JiraIssue, JiraLinkedItem, JiraSearchResult } from "../lib/jira";
 
@@ -659,6 +659,17 @@ export default function ChangesView({ repo, onRefresh }: Props) {
       return v ? `${v.replace(/[\s,]+$/, "")} ${key}` : key;
     });
 
+  // Drop one ticket from the field (chip ×) — matches on the resolved
+  // URL so a bare key removes its URL form and vice versa.
+  const removeTicket = (url: string) =>
+    setTicket((t) =>
+      t
+        .split(/[\s,]+/)
+        .filter((tok) => (tok ? ticketUrl(tok) !== url : true))
+        .join(" ")
+        .trim()
+    );
+
   // Copy the final one-line message (summary + ticket URLs, exactly what
   // the commit will carry) — for pasting into the engine to validate.
   const copyMessage = async () => {
@@ -836,6 +847,22 @@ export default function ChangesView({ repo, onRefresh }: Props) {
               </span>
             )}
           </div>
+          {ticketUrls(ticket).length > 1 && (
+            <div className="ticket-chips">
+              {ticketUrls(ticket).map((u) => (
+                <span key={u} className="ticket-chip" title={u}>
+                  {u.split("/").pop()}
+                  <button
+                    className="ticket-chip-x"
+                    title="Remove this ticket"
+                    onClick={() => removeTicket(u)}
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
           {ticketSearch !== null && ticketSearch.length > 0 && (
             <div className="linked-box">
               <div className="linked-hint">
@@ -1003,7 +1030,11 @@ export default function ChangesView({ repo, onRefresh }: Props) {
               >
                 {committing
                   ? "Committing…"
-                  : `Commit to ${status?.branch ?? "…"}`}
+                  : // SVN's "branch" is a working-copy revision (r210011) —
+                    // not a branch, so the button says the repo name.
+                    isSvn
+                    ? `Commit to ${displayAlias(repo)}`
+                    : `Commit to ${status?.branch ?? "…"}`}
               </button>
             </span>
           </div>

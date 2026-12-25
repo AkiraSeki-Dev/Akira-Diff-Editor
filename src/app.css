@@ -723,6 +723,38 @@
 .commit-ticket-info.muted {
   color: var(--color-text-tertiary);
 }
+/* Multiple tickets in the field → removable chips under the input. */
+.ticket-chips {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.ticket-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 11px;
+  font-family: var(--font-mono);
+  color: var(--color-accent);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  padding: 2px 3px 2px 8px;
+}
+.ticket-chip-x {
+  border: none;
+  background: transparent;
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1;
+  padding: 0 4px;
+  transition: color 0.12s ease;
+}
+.ticket-chip-x:hover {
+  color: var(--color-text-danger);
+}
 /* ---------- Jira "Linked work items" box ---------- */
 .linked-box {
   flex-shrink: 0;
