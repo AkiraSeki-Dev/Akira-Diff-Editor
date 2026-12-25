@@ -1403,8 +1403,10 @@ body.resizing-col * {
   color: var(--color-text-tertiary);
   white-space: nowrap;
 }
-/* With a tick, the tick owns the left column and the number stays right. */
-.diff-gcell:has(.diff-cb) {
+/* Left (old-side) cell with a tick: the tick owns the left column and the
+   number stays right-aligned with the context numbers. The right cell
+   keeps [tick number] hugging the band (flex-start above). */
+.diff-gcell-o:has(.diff-cb) {
   justify-content: space-between;
 }
 .diff-gcell-n {
