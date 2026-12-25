@@ -40,6 +40,19 @@ interface Props {
 // Must match the line-height of .diff-row / .diff-input in app.css.
 const LINE_H = 20;
 
+/**
+ * Structure signature of a parsed diff: the ordered (kind, oldLine, newLine)
+ * of every line. The aligned row model depends only on this — never on line
+ * text (see the aligned useMemo) — so two diffs sharing a signature produce
+ * identical rows, spacers and add/del sets. Used to tell whether a re-diff
+ * actually changed the structure.
+ */
+function diffSig(dl: DiffLine[]): string {
+  return dl
+    .map((l) => `${l.kind}:${l.oldLine ?? -1}:${l.newLine ?? -1}`)
+    .join("|");
+}
+
 type Side = "add" | "del";
 
 /**
@@ -111,6 +124,11 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
   // resetting it from the outside is a remount, not a doc swap).
   const [loadToken, setLoadToken] = useState(0);
   const [diffLines, setDiffLines] = useState<DiffLine[]>([]);
+  // Signature of the diff currently on screen. A re-diff whose structure
+  // matches this is a no-op: the rows, spacers and add/del sets are
+  // unchanged, so re-applying it would only churn the aligned model and
+  // editor decorations (which can desync the rows after a within-line edit).
+  const diffSigRef = useRef(diffSig([]));
   const [addLines, setAddLines] = useState<Set<number>>(new Set());
   const [delLines, setDelLines] = useState<Set<number>>(new Set());
   const [loaded, setLoaded] = useState(false);
@@ -224,6 +242,7 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
         if (l.kind === "del" && l.oldLine != null) dels.add(l.oldLine);
       }
       setDiffLines(diff);
+      diffSigRef.current = diffSig(diff);
       setNewText(newSide);
       setOldText(oldSide);
       setAddLines(adds);
@@ -929,6 +948,15 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
       }
     }
     if (seq !== rediffSeq.current || genRef.current !== gen) return;
+    // A within-line edit (or any edit that doesn't restructure the diff)
+    // yields the same add/del/context rows as what's already on screen.
+    // Re-applying it forces a fresh aligned model plus an editor decoration
+    // rebuild for no visual change, and that churn can desync the row lock.
+    // The word-level highlights already refresh from the new text via the
+    // wordMap, so skip the state update when the structure is unchanged.
+    const sig = diffSig(dl);
+    if (sig === diffSigRef.current) return;
+    diffSigRef.current = sig;
     const adds = new Set<number>();
     const dels = new Set<number>();
     for (const l of dl) {
@@ -1012,8 +1040,12 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
       }
       applyRediff(t);
     } else if (rediffTimer.current == null) {
-      // Same line count — numbers stay valid; let the tints catch up
-      // after typing settles.
+      // Same line count — line numbers stay valid; let the diff settle and
+      // re-check. applyRediff skips the state update when the structure is
+      // unchanged (diffSig guard), so a within-line edit on an already
+      // changed line produces no churn and cannot desync the row lock. An
+      // edit on a context line DOES restructure (context -> add/del pair)
+      // and is applied, which updates the gutter tints.
       const gen = genRef.current;
       rediffTimer.current = window.setTimeout(() => {
         rediffTimer.current = null;
