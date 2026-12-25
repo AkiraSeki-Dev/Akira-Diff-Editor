@@ -1,7 +1,6 @@
 import { create } from "zustand";
 import type {
   RepoStatus,
-  DiffLine,
   Commit,
   CommitFile,
   MergeStatus,
@@ -95,7 +94,6 @@ interface AppState {
   /** Bumped on every repo selection so the view re-fetches status. */
   refreshNonce: number;
   selectedFile: string | null;
-  diff: DiffLine[];
   /** File with unsaved editor changes (null when everything is saved). */
   dirtyFile: string | null;
   /**
@@ -134,7 +132,6 @@ interface AppState {
   historyCommit: Commit | null;
   historyFiles: CommitFile[] | null;
   historyFile: string | null;
-  loading: boolean;
   busy: string | null;
   /** Live git progress from the `git-progress` event (clone/pull). */
   gitProgress: { phase: "clone" | "pull"; line: string } | null;
@@ -196,10 +193,8 @@ interface AppState {
   setHistoryCommit: (c: Commit | null) => void;
   setHistoryFiles: (f: CommitFile[] | null) => void;
   setHistoryFile: (p: string | null) => void;
-  setDiff: (d: DiffLine[]) => void;
   setLineSel: (l: AppState["lineSel"]) => void;
   bumpDiffReload: () => void;
-  setLoading: (b: boolean) => void;
   setBusy: (label: string | null) => void;
   setGitProgress: (
     p: { phase: "clone" | "pull"; line: string } | null
@@ -228,7 +223,6 @@ export const useAppStore = create<AppState>((set) => ({
   merge: null,
   refreshNonce: 0,
   selectedFile: null,
-  diff: [],
   dirtyFile: null,
   drafts: {},
   draftEdits: {},
@@ -238,7 +232,6 @@ export const useAppStore = create<AppState>((set) => ({
   historyCommit: null,
   historyFiles: null,
   historyFile: null,
-  loading: false,
   busy: null,
   gitProgress: null,
   cloningName: null,
@@ -310,7 +303,6 @@ export const useAppStore = create<AppState>((set) => ({
       merge: null,
       refreshNonce: s.refreshNonce + 1,
       selectedFile: null,
-      diff: [],
       dirtyFile: null,
       lineSel: null,
       historyCommit: null,
@@ -351,7 +343,7 @@ export const useAppStore = create<AppState>((set) => ({
   setStatus: (s) => set({ status: s }),
   setStatusError: (e) => set({ statusError: e }),
   setMerge: (m) => set({ merge: m }),
-  setSelectedFile: (p) => set({ selectedFile: p, diff: [], dirtyFile: null }),
+  setSelectedFile: (p) => set({ selectedFile: p, dirtyFile: null }),
   setDirtyFile: (p) => set({ dirtyFile: p }),
   setDraft: (key, text) =>
     set((s) => (s.drafts[key] === text ? {} : { drafts: { ...s.drafts, [key]: text } })),
@@ -382,8 +374,6 @@ export const useAppStore = create<AppState>((set) => ({
     set({ historyCommit: c, historyFiles: null, historyFile: null }),
   setHistoryFiles: (f) => set({ historyFiles: f }),
   setHistoryFile: (p) => set({ historyFile: p }),
-  setDiff: (d) => set({ diff: d }),
-  setLoading: (b) => set({ loading: b }),
   setBusy: (label) => set({ busy: label }),
   setGitProgress: (p) => set({ gitProgress: p }),
   setCloningName: (n) => set({ cloningName: n }),
