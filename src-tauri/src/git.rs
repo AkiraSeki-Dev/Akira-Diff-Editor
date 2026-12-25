@@ -670,9 +670,16 @@ pub(crate) fn parse_unified_diff(out: &str) -> Vec<DiffLine> {
     let mut lines: Vec<DiffLine> = Vec::new();
     let mut old_no: Option<u32> = None;
     let mut new_no: Option<u32> = None;
+    // Header lines ("diff ", "--- ", "+++ ", …) only occur before the first
+    // hunk. Once a hunk starts, a content line whose text begins with "-- "
+    // renders as "--- …" (and "++ " as "+++ …") — treating those as headers
+    // drops a real line WITHOUT advancing the counters, corrupting every
+    // subsequent line number (duplicate/rewinding numbers in the row model).
+    let mut in_hunk = false;
 
     for line in out.lines() {
         if line.starts_with("@@") {
+            in_hunk = true;
             // @@ -old[,count] +new[,count] @@
             if let Some(start) = line.find("@@") {
                 if let Some(end) = line.rfind("@@") {
@@ -710,7 +717,26 @@ pub(crate) fn parse_unified_diff(out: &str) -> Vec<DiffLine> {
                 new_line: new_no,
                 text: line.to_string(),
             });
-        } else if line.starts_with('+') {
+        } else if !in_hunk
+            && (line.starts_with("diff ")
+                || line.starts_with("index ")
+                || line.starts_with("Index: ") // svn header line
+                || line.starts_with("===") // svn header line
+                || line.starts_with("--- ")
+                || line.starts_with("+++ ")
+                || line.starts_with("new file")
+                || line.starts_with("deleted file")
+                || line.starts_with("similarity")
+                || line.starts_with("rename ")
+                || line.starts_with("Binary files"))
+        {
+            // File header lines only occur before the first hunk, and must be
+            // checked BEFORE the +/- body checks: "--- a/file" starts with '-'
+            // and "+++ b/file" with '+', so letting those branches win turns
+            // the headers into phantom del/add lines with null numbers, which
+            // desyncs the aligned row model (duplicated first row, shifted
+            // line numbers).
+        } else if in_hunk && line.starts_with('+') {
             new_no = new_no.map(|n| n + 1);
             lines.push(DiffLine {
                 kind: "add".into(),
@@ -718,7 +744,7 @@ pub(crate) fn parse_unified_diff(out: &str) -> Vec<DiffLine> {
                 new_line: new_no,
                 text: line[1..].to_string(),
             });
-        } else if line.starts_with('-') {
+        } else if in_hunk && line.starts_with('-') {
             old_no = old_no.map(|n| n + 1);
             lines.push(DiffLine {
                 kind: "del".into(),
@@ -726,26 +752,15 @@ pub(crate) fn parse_unified_diff(out: &str) -> Vec<DiffLine> {
                 new_line: None,
                 text: line[1..].to_string(),
             });
-        } else if line.starts_with('\\') {
+        } else if in_hunk && line.starts_with('\\') {
             lines.push(DiffLine {
                 kind: "note".into(),
                 old_line: None,
                 new_line: None,
                 text: line.to_string(),
             });
-        } else if line.starts_with("diff ")
-            || line.starts_with("index ")
-            || line.starts_with("Index: ") // svn header line
-            || line.starts_with("===") // svn header line
-            || line.starts_with("--- ")
-            || line.starts_with("+++ ")
-            || line.starts_with("new file")
-            || line.starts_with("deleted file")
-            || line.starts_with("similarity")
-            || line.starts_with("rename ")
-            || line.starts_with("Binary files")
-        {
-            // file header lines — skip
+        } else if !in_hunk {
+            // Anything else before the first hunk is not part of the body.
         } else {
             old_no = old_no.map(|n| n + 1);
             new_no = new_no.map(|n| n + 1);
