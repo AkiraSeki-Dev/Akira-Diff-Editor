@@ -2392,7 +2392,14 @@ body.resizing-col * {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  min-height: 0;
+}
+/* The modal is a flex column with max-height. Without flex-shrink: 0,
+   tall pages (Settings with the Jira section) compress their blocks and
+   the overflowing content paints over the next section — the modal must
+   scroll instead. */
+.settings-body,
+.settings-section-title {
+  flex-shrink: 0;
 }
 .settings-hint {
   font-size: 12px;
