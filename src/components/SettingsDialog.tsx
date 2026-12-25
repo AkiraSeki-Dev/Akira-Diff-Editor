@@ -398,6 +398,10 @@ function ThemeTab() {
   );
 }
 
+// Shown as the field value when a key is already stored, so it reads as a
+// filled-in password rather than an empty box.
+const KEY_MASK = "•".repeat(28);
+
 function AiTab() {
   const showToast = useAppStore((s) => s.showToast);
   const aiBaseUrl = useAppStore((s) => s.aiBaseUrl);
@@ -408,6 +412,10 @@ function AiTab() {
   const [keySet, setKeySet] = useState<boolean | null>(null);
   const [keyDraft, setKeyDraft] = useState("");
   const [busy, setBusy] = useState(false);
+
+  // A stored key + an empty draft → show the dot mask in the field so it
+  // reads as a filled-in password rather than an empty box.
+  const showMask = keySet === true && keyDraft === "";
 
   const refreshStatus = () =>
     ai.keyStatus()
@@ -462,14 +470,15 @@ function AiTab() {
           <input
             className="text-input"
             type="password"
-            value={keyDraft}
+            value={showMask ? KEY_MASK : keyDraft}
             spellCheck={false}
-            placeholder={
-              keySet
-                ? "••••••••••••  (key stored)"
-                : "ai.bistudio.com → Settings → Account → API Key"
-            }
-            onChange={(e) => setKeyDraft(e.target.value)}
+            placeholder="ai.bistudio.com → Settings → Account → API Key"
+            onChange={(e) => {
+              const v = e.target.value;
+              // While the mask is shown, typing means a fresh key — drop the
+              // dots and keep only the characters the user actually entered.
+              setKeyDraft(showMask ? v.replace(/•/g, "") : v);
+            }}
             onKeyDown={(e) => e.key === "Enter" && void saveKey()}
           />
           <button
