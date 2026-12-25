@@ -49,6 +49,8 @@ export default function Sidebar() {
   const sidebarWidth = useAppStore((s) => s.sidebarWidth);
   const setSidebarWidth = useAppStore((s) => s.setSidebarWidth);
   const showToast = useAppStore((s) => s.showToast);
+  const dirtyRepos = useAppStore((s) => s.dirtyRepos);
+  const setRepoDirty = useAppStore((s) => s.setRepoDirty);
   const cloningName = useAppStore((s) => s.cloningName);
   const gitProgress = useAppStore((s) => s.gitProgress);
   const clonePct =
@@ -360,6 +362,31 @@ export default function Sidebar() {
     return <span className="repo-kind-icon" />;
   };
 
+  // Keep the pending-changes dots fresh on the INACTIVE repos: poll their
+  // status in the background (the active repo is covered by RepoView's
+  // own refresh, which runs after every operation).
+  useEffect(() => {
+    const tick = async () => {
+      const { repos, activeRepoId } = useAppStore.getState();
+      await Promise.all(
+        repos
+          .filter((r) => r.id !== activeRepoId)
+          .map(async (r) => {
+            try {
+              const st =
+                r.kind === "svn" ? await svn.status(r.path) : await git.status(r.path);
+              setRepoDirty(r.id, st.files.length > 0);
+            } catch {
+              // Transient failure — keep the last dot state.
+            }
+          })
+      );
+    };
+    tick();
+    const iv = setInterval(tick, 20000);
+    return () => clearInterval(iv);
+  }, [setRepoDirty]);
+
   const renderRepo = (repo: Repo, nested: boolean) => (
     <div
       key={repo.id}
@@ -410,6 +437,9 @@ export default function Sidebar() {
     >
       {kindIcon(repo)}
       <span className="repo-item-label">{displayAlias(repo)}</span>
+      {dirtyRepos[repo.id] && (
+        <span className="repo-item-dot" title="Pending changes" />
+      )}
       <button
         className="repo-item-more"
         title="Display name / remove"

@@ -90,6 +90,11 @@ interface AppState {
   histListWidth: number;
   status: RepoStatus | null;
   statusError: string | null;
+  /**
+   * Repo id → has pending changes (sidebar dot). Kept fresh by the
+   * active repo's refreshes plus a background poll of the others.
+   */
+  dirtyRepos: Record<string, boolean>;
   /** In-progress git merge (conflicts to resolve), git repos only. */
   merge: MergeStatus | null;
   /** Bumped on every repo selection so the view re-fetches status. */
@@ -191,6 +196,7 @@ interface AppState {
   setHistListWidth: (w: number) => void;
   setStatus: (s: RepoStatus | null) => void;
   setStatusError: (e: string | null) => void;
+  setRepoDirty: (id: string, dirty: boolean) => void;
   setMerge: (m: MergeStatus | null) => void;
   setSelectedFile: (p: string | null) => void;
   setDirtyFile: (p: string | null) => void;
@@ -224,6 +230,7 @@ export const useAppStore = create<AppState>((set) => ({
   histListWidth: 200,
   status: null,
   statusError: null,
+  dirtyRepos: {},
   merge: null,
   refreshNonce: 0,
   selectedFile: null,
@@ -351,6 +358,10 @@ export const useAppStore = create<AppState>((set) => ({
   setHistListWidth: (w) => set({ histListWidth: w }),
   setStatus: (s) => set({ status: s }),
   setStatusError: (e) => set({ statusError: e }),
+  setRepoDirty: (id, dirty) =>
+    set((s) =>
+      s.dirtyRepos[id] === dirty ? {} : { dirtyRepos: { ...s.dirtyRepos, [id]: dirty } }
+    ),
   setMerge: (m) => set({ merge: m }),
   setSelectedFile: (p) => set({ selectedFile: p, dirtyFile: null }),
   setDirtyFile: (p) => set({ dirtyFile: p }),

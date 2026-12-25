@@ -155,6 +155,7 @@ export default function RepoView({ repo }: { repo: Repo }) {
       if (!isCurrent()) return;
       setStatus(st);
       setStatusError(null);
+      useAppStore.getState().setRepoDirty(repo.id, st.files.length > 0);
       // Git: track any in-progress merge, and if the remote is ahead,
       // work out what a pull would bring in. SVN has no upstream — skip.
       if (isSvn) {

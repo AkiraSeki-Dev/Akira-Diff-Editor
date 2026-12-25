@@ -261,6 +261,14 @@
   background: var(--color-border);
   color: var(--color-text-primary);
 }
+/* Pending-changes indicator, in front of the … button. */
+.repo-item-dot {
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-accent);
+}
 
 .repo-actions {
   display: flex;
