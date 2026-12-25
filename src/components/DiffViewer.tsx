@@ -234,7 +234,8 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
           setNewText(draft);
           setDirty(true);
           setDirtyFile(path);
-          applyRediff(draft);
+          // Pass the fresh base — oldText is still the previous render's.
+          applyRediff(draft, oldSide);
         }
       }
       setHunkIdx(-1);
@@ -897,7 +898,11 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
   // Git repos re-diff through git itself (diff --no-index) so the alignment
   // matches the load-time diff; the in-app LCS breaks ties differently.
   // SVN (and any git failure) falls back to the in-app diff.
-  const applyRediff = async (text: string) => {
+  // baseText defaults to the current oldText state, but load() must pass
+  // the freshly fetched side — the state closure is one render stale there
+  // (still the previous file) and would diff the draft against the wrong
+  // base, reading the whole file as one giant change.
+  const applyRediff = async (text: string, baseText: string = oldText) => {
     const seq = ++rediffSeq.current;
     const gen = genRef.current;
     // The old side comes from disk (svn cat: CRLF on Windows) while the
@@ -906,12 +911,12 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     const norm = (t: string) => t.replace(/\r\n/g, "\n");
     let dl: ReturnType<typeof textDiff>;
     if (isSvn) {
-      dl = textDiff(norm(oldText), norm(text));
+      dl = textDiff(norm(baseText), norm(text));
     } else {
       try {
-        dl = await git.diffTexts(oldText, text);
+        dl = await git.diffTexts(baseText, text);
       } catch {
-        dl = textDiff(norm(oldText), norm(text));
+        dl = textDiff(norm(baseText), norm(text));
       }
     }
     if (seq !== rediffSeq.current || genRef.current !== gen) return;
