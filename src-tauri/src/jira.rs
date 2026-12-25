@@ -286,7 +286,9 @@ fn search_sync(query: &str) -> Result<Vec<JiraSearchResult>, String> {
         .filter(|c| *c != '"' && *c != '\\')
         .collect();
     let jql = format!("summary ~ \"{}\" ORDER BY updated DESC", cleaned);
-    let url = format!("{API}/search");
+    // /search was removed by Atlassian (410 Gone) — the JQL variant
+    // replaced it; same request body.
+    let url = format!("{API}/search/jql");
     let resp = reqwest::blocking::Client::new()
         .post(&url)
         .basic_auth(email.as_str(), Some(token.as_str()))
