@@ -1403,16 +1403,14 @@ body.resizing-col * {
   color: var(--color-text-tertiary);
   white-space: nowrap;
 }
-/* Left (old-side) cell with a tick: the tick owns the left column and the
-   number stays right-aligned with the context numbers. The right cell
-   keeps [tick number] hugging the band (flex-start above). */
-.diff-gcell-o:has(.diff-cb) {
+/* Changed rows on either side: the tick owns the left column and the
+   number right-aligns with the same back-wall padding as its neighbours. */
+.diff-gcell:has(.diff-cb) {
   justify-content: space-between;
 }
 .diff-gcell-n {
-  justify-content: flex-start;
-  padding-right: 0;
-  padding-left: 6px;
+  justify-content: flex-end;
+  padding-right: 6px;
 }
 .diff-gutter-bar .diff-gcell {
   justify-content: center;
