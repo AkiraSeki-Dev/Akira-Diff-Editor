@@ -144,6 +144,8 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
     x: number;
     y: number;
     items: { label: string; run: () => void }[];
+    // The word the menu was raised on (lights up in the tick green).
+    word: { line: number; range: [number, number] } | null;
   } | null>(null);
   const setCmView = useCallback((v: EditorView | null) => {
     cmViewRef.current = v;
@@ -986,7 +988,12 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
         run: () => useLeft(lineNo, o, wi),
       });
     items.push({ label: "Use left line", run: () => useLeft(lineNo, o, null) });
-    setCtxMenu({ x: e.clientX, y: e.clientY, items });
+    setCtxMenu({
+      x: e.clientX,
+      y: e.clientY,
+      items,
+      word: wi >= 0 && ranges ? { line: lineNo, range: ranges[wi] } : null,
+    });
   };
 
   // Close the context menu on any outside interaction or Escape.
@@ -1569,6 +1576,7 @@ export default function DiffViewer({ repo, path, onRefresh, commit }: Props) {
                 text={newText}
                 aligned={aligned}
                 wordN={wordMap.n}
+                wordSel={ctxMenu?.word ?? null}
                 addSet={addLines}
                 flash={flashLine}
                 onDoc={onEditorDoc}

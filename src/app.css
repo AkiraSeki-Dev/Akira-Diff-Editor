@@ -1617,17 +1617,18 @@ body.resizing-col * {
 .diff-row.del .diff-text {
   color: #ffa198;
 }
-/* Word-level highlight inside a changed line — the same solid red/green
-   as the ticked gutter cells marks exactly which words moved. */
+/* Word-level highlight inside a changed line — a darker shade of the
+   line's own tint marks exactly which words moved. The word under a
+   right-click lights up in the solid tick colour (see .cm-word-sel). */
 .diff-word {
   border-radius: 2px;
   color: inherit;
 }
 .diff-row.add .diff-word {
-  background: #2ea043;
+  background: rgba(46, 160, 67, 0.45);
 }
 .diff-row.del .diff-word {
-  background: #d13438;
+  background: rgba(248, 81, 73, 0.45);
 }
 /* ---------- Right pane editor (CodeMirror 6, working mode) ----------
    The editor's doc is the new file; every CM line maps 1:1 to an aligned
@@ -1683,6 +1684,10 @@ body.resizing-col * {
 /* Word-level mark inside an added line — mirrors .diff-row.add .diff-word. */
 .diff-cm-host .cm-word {
   border-radius: 2px;
+  background: rgba(46, 160, 67, 0.45);
+}
+/* The word under the right-click: solid tick green, matching the gutter. */
+.diff-cm-host .cm-word-sel {
   background: #2ea043;
 }
 /* Spacer bar: 20px empty row where the new side has no line (a pure

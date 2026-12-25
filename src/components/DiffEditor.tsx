@@ -49,6 +49,8 @@ type AlnRow = {
 interface DecoSpec {
   aligned: AlnRow[];
   wordN: Map<number, CharRange[]>;
+  /** The word under the right-click — painted in the solid tick green. */
+  wordSel: { line: number; range: [number, number] } | null;
   addSet: Set<number>;
   flash: number | null;
 }
@@ -62,7 +64,7 @@ const decoChange = Annotation.define<DecoSpec>();
  * doc-line counter; rows without a new line become spacer bars.
  */
 function buildDeco(state: EditorState, spec: DecoSpec): DecorationSet {
-  const { aligned, wordN, addSet, flash } = spec;
+  const { aligned, wordN, wordSel, addSet, flash } = spec;
   const decos: Range<Decoration>[] = [];
   let docL = 0;
   for (const row of aligned) {
@@ -88,8 +90,19 @@ function buildDeco(state: EditorState, spec: DecoSpec): DecorationSet {
       for (const [s, e] of ranges) {
         const a = line.from + Math.min(Math.max(s, 0), max);
         const b = line.from + Math.min(Math.max(e, 0), max);
-        if (b > a)
-          decos.push(Decoration.mark({ class: "cm-word" }).range(a, b));
+        if (b > a) {
+          const sel =
+            wordSel != null &&
+            wordSel.line === docL &&
+            wordSel.range[0] === s &&
+            wordSel.range[1] === e;
+          decos.push(
+            Decoration.mark({ class: sel ? "cm-word cm-word-sel" : "cm-word" }).range(
+              a,
+              b
+            )
+          );
+        }
       }
     }
     if (row.note && (row.noteSide === "r" || row.noteSide === "b"))
@@ -167,6 +180,7 @@ interface Props {
   text: string;
   aligned: AlnRow[];
   wordN: Map<number, CharRange[]>;
+  wordSel: { line: number; range: [number, number] } | null;
   addSet: Set<number>;
   flash: number | null;
   /** Fires on every user edit with the full new text. */
@@ -181,6 +195,7 @@ export default function DiffEditor({
   text,
   aligned,
   wordN,
+  wordSel,
   addSet,
   flash,
   onDoc,
@@ -222,12 +237,15 @@ export default function DiffEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Rebuild the decorations when the model, ranges, or flash change.
+  // Rebuild the decorations when the model, ranges, word selection, or
+  // flash change.
   useEffect(() => {
     const v = viewRef.current;
     if (!v) return;
-    v.dispatch({ annotations: decoChange.of({ aligned, wordN, addSet, flash }) });
-  }, [aligned, wordN, addSet, flash]);
+    v.dispatch({
+      annotations: decoChange.of({ aligned, wordN, wordSel, addSet, flash }),
+    });
+  }, [aligned, wordN, wordSel, addSet, flash]);
 
   return <div className="diff-cm-host" ref={hostRef} />;
 }
