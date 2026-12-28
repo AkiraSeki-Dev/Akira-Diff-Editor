@@ -23,6 +23,28 @@ export function loadFolderMarks(): FolderMarkMap {
   return loadAll();
 }
 
+/**
+ * The mark on `path` or its nearest marked ancestor (a repo filed under
+ * "Bohemia Interactive/Assets" inherits a mark on "Bohemia Interactive").
+ */
+export function markForFolder(path: string | undefined): FolderMark | undefined {
+  if (!path) return undefined;
+  const all = loadAll();
+  let p = path;
+  while (p) {
+    const m = all[p];
+    if (m) return m;
+    const idx = p.lastIndexOf("/");
+    p = idx > 0 ? p.slice(0, idx) : "";
+  }
+  return undefined;
+}
+
+/** True when the folder (or an ancestor) is marked Bohemia. */
+export function isBohemiaFolder(path: string | undefined): boolean {
+  return markForFolder(path) === "bohemia";
+}
+
 /** Set (or clear, with null) a folder's mark; returns the new map. */
 export function setFolderMark(
   folder: string,

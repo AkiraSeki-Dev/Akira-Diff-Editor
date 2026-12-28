@@ -3,8 +3,9 @@ import { useAppStore } from "../store/useAppStore";
 import Modal from "./Modal";
 
 /**
- * Edit the display-name alias (prefix / suffix) for a repo.
- * The middle part — the folder name — is fixed; only the wrapper is editable.
+ * Edit the display name for a repo. Either a full override (replaces the
+ * whole thing) or a prefix/suffix wrapper around the fixed folder name.
+ * The full name wins when set.
  */
 export default function AliasDialog() {
   const repoId = useAppStore((s) => s.aliasDialogRepoId);
@@ -16,11 +17,13 @@ export default function AliasDialog() {
 
   const repo = repos.find((r) => r.id === repoId) ?? null;
 
+  const [fullName, setFullName] = useState("");
   const [prefix, setPrefix] = useState("");
   const [suffix, setSuffix] = useState("");
 
   useEffect(() => {
     if (repo) {
+      setFullName(repo.displayName ?? "");
       setPrefix(repo.aliasPrefix ?? "");
       setSuffix(repo.aliasSuffix ?? "");
     }
@@ -28,10 +31,13 @@ export default function AliasDialog() {
 
   if (!repo) return null;
 
-  const preview = `${prefix}${repo.name}${suffix}`;
+  const full = fullName.trim();
+  const usingFull = full !== "";
+  const preview = usingFull ? full : `${prefix}${repo.name}${suffix}`;
 
   const save = () => {
     updateRepo(repo.id, {
+      displayName: full || undefined,
       aliasPrefix: prefix.trim() || undefined,
       aliasSuffix: suffix.trim() || undefined,
     });
@@ -47,14 +53,18 @@ export default function AliasDialog() {
 
   return (
     <Modal title="Display name" onClose={close}>
-        <div className="alias-preview-row">
-          <span className="alias-part alias-prefix">{prefix}</span>
-          <span className="alias-part alias-name">{repo.name}</span>
-          <span className="alias-part alias-suffix">{suffix}</span>
-          {preview === repo.name && (
-            <span className="alias-hint">No alias — folder name shown</span>
-          )}
+        <div>
+          <label className="field-label">Full display name</label>
+          <input
+            className="text-input alias-main"
+            value={fullName}
+            onChange={(e) => setFullName(e.target.value)}
+            placeholder={repo.name}
+            spellCheck={false}
+            onKeyDown={(e) => e.key === "Enter" && save()}
+          />
         </div>
+        <div className="alias-or">or wrap the folder name</div>
         <div className="theme-row">
           <div>
             <label className="field-label">Prefix</label>
@@ -80,9 +90,9 @@ export default function AliasDialog() {
           </div>
         </div>
         <div className="settings-hint">
-          The folder name <code>{repo.name}</code> is fixed; prefix and suffix
-          are optional (e.g. <code>AS-</code> + <code>siki</code> +{" "}
-          <code>-int</code>).
+          {usingFull
+            ? "Full name in use — it replaces prefix/suffix."
+            : `Result: ${preview}`}
         </div>
         <div className="modal-actions alias-actions">
           <button

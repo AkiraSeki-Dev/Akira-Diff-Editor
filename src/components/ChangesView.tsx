@@ -4,9 +4,11 @@ import { displayAlias, useAppStore } from "../store/useAppStore";
 import { git } from "../lib/git";
 import type { ChangedFile } from "../lib/git";
 import { svn } from "../lib/svn";
+import { isBohemiaFolder } from "../lib/folderMarks";
 import { ai, ticketUrl, ticketUrls } from "../lib/ai";
 import { jira, ticketKey, ticketKeys } from "../lib/jira";
 import type { JiraIssue, JiraLinkedItem, JiraSearchResult } from "../lib/jira";
+import Modal from "./Modal";
 
 interface Props {
   repo: RepoT;
@@ -115,6 +117,8 @@ export default function ChangesView({ repo, onRefresh }: Props) {
       single-file auto-text lock so the generated message is editable. */
   const [summaryTouched, setSummaryTouched] = useState(false);
   const [committing, setCommitting] = useState(false);
+  // Bohemia SVN: must acknowledge the [Forced] bypass before committing.
+  const [forceConfirm, setForceConfirm] = useState(false);
   const [filter, setFilter] = useState("");
   const [ctxMenu, setCtxMenu] = useState<{
     x: number;
@@ -339,6 +343,10 @@ export default function ChangesView({ repo, onRefresh }: Props) {
     );
 
   const isSvn = repo.kind === "svn";
+  // Bohemia SVN: commits normally go through the Engine; the only in-app
+  // path is a Force commit, which tags the message [Forced] to bypass the
+  // engine requirement.
+  const isBohemiaSvn = isSvn && isBohemiaFolder(repo.category);
   const files = status?.files ?? [];
   // Unmerged files (U in either slot) are merge conflicts.
   const isConflict = (f: ChangedFile) =>
@@ -573,11 +581,15 @@ export default function ChangesView({ repo, onRefresh }: Props) {
         await Promise.all(ops);
       } else {
         // SVN has no index: the ticked paths go straight to `svn commit`
-        // (unversioned ones are `svn add`ed on the backend first).
+        // (unversioned ones are `svn add`ed on the backend first). Bohemia
+        // SVN is a Force commit — the [Forced] tag bypasses the engine
+        // requirement on the server.
         const rev = await svn.commit(
           repo.path,
           checkedFiles.map((f) => f.path),
-          fullMessage
+          isBohemiaSvn && !fullMessage.startsWith("[Forced]")
+            ? `[Forced] ${fullMessage}`
+            : fullMessage
         );
         setSummary("");
         setDescription("");
@@ -605,6 +617,19 @@ export default function ChangesView({ repo, onRefresh }: Props) {
     } finally {
       setCommitting(false);
       setBusy(null);
+    }
+  };
+
+  // Bohemia SVN force commits ask for explicit acknowledgement first — we
+  // don't want [Forced] to become the habit. Everything else commits now.
+  const canCommit =
+    checkedCount > 0 && (autoText !== null || summary.trim() !== "");
+  const commitOrConfirm = () => {
+    if (isBohemiaSvn) {
+      if (!canCommit) return;
+      setForceConfirm(true);
+    } else {
+      commit();
     }
   };
 
@@ -812,7 +837,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
             onKeyDown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault();
-                commit();
+                commitOrConfirm();
               }
             }}
             disabled={autoText !== null && !summaryTouched}
@@ -1006,6 +1031,13 @@ export default function ChangesView({ repo, onRefresh }: Props) {
               </div>
             </div>
           )}
+          {isBohemiaSvn && (
+            <div className="commit-force-warn">
+              Bohemia content — normal commits go through the Engine. This
+              force-commits directly and tags the message <code>[Forced]</code>
+              to bypass that requirement.
+            </div>
+          )}
           <div className="commit-panel-actions">
             <button
               className="btn btn-ghost btn-sm commit-generate"
@@ -1030,8 +1062,10 @@ export default function ChangesView({ repo, onRefresh }: Props) {
               data-tip={commitTip ?? ""}
             >
               <button
-                className="btn btn-primary"
-                onClick={commit}
+                className={
+                  "btn btn-primary" + (isBohemiaSvn ? " commit-force" : "")
+                }
+                onClick={commitOrConfirm}
                 disabled={
                   committing ||
                   generating ||
@@ -1043,11 +1077,13 @@ export default function ChangesView({ repo, onRefresh }: Props) {
               >
                 {committing
                   ? "Committing…"
-                  : // SVN's "branch" is a working-copy revision (r210011) —
-                    // not a branch, so the button says the repo name.
-                    isSvn
-                    ? `Commit to ${displayAlias(repo)}`
-                    : `Commit to ${status?.branch ?? "…"}`}
+                  : isBohemiaSvn
+                    ? "Force commit"
+                    : // SVN's "branch" is a working-copy revision (r210011) —
+                      // not a branch, so the button says the repo name.
+                      isSvn
+                      ? `Commit to ${displayAlias(repo)}`
+                      : `Commit to ${status?.branch ?? "…"}`}
               </button>
             </span>
           </div>
@@ -1155,6 +1191,41 @@ export default function ChangesView({ repo, onRefresh }: Props) {
             )
           )}
         </div>
+      )}
+
+      {forceConfirm && (
+        <Modal
+          title="Force commit — Bohemia content"
+          onClose={() => setForceConfirm(false)}
+        >
+          <div className="commit-force-confirm">
+            <p>
+              This is <b>Bohemia content</b>. Normal commits go through the
+              Engine, which keeps content in sync. Force-committing tags the
+              message <code>[Forced]</code> and bypasses that requirement.
+            </p>
+            <p>
+              Use this only when you know the Engine must not be involved.
+            </p>
+          </div>
+          <div className="modal-actions">
+            <button
+              className="btn btn-ghost"
+              onClick={() => setForceConfirm(false)}
+            >
+              Cancel
+            </button>
+            <button
+              className="btn btn-primary commit-force"
+              onClick={() => {
+                setForceConfirm(false);
+                commit();
+              }}
+            >
+              I understand — [Forced] commit
+            </button>
+          </div>
+        </Modal>
       )}
     </div>
   );

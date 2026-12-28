@@ -24,14 +24,22 @@ export interface Repo {
   cloneUrl?: string;
   aliasPrefix?: string;
   aliasSuffix?: string;
+  /** Full display-name override — wins over prefix/suffix when set. */
+  displayName?: string;
   /** Sidebar group ("folder") the repo is filed under, if any. */
   category?: string;
 }
 
-/** Display name with alias prefix/suffix applied, e.g. "AS-" + "siki" + "-int". */
+/**
+ * Display name. A full `displayName` override wins when set; otherwise
+ * prefix/suffix are applied around the folder name
+ * (e.g. "AS-" + "siki" + "-int").
+ */
 export function displayAlias(
-  repo: Pick<Repo, "name" | "aliasPrefix" | "aliasSuffix">
+  repo: Pick<Repo, "name" | "aliasPrefix" | "aliasSuffix" | "displayName">
 ): string {
+  const full = repo.displayName?.trim();
+  if (full) return full;
   return `${repo.aliasPrefix ?? ""}${repo.name}${repo.aliasSuffix ?? ""}`;
 }
 
@@ -186,6 +194,7 @@ interface AppState {
         | "isPrivate"
         | "aliasPrefix"
         | "aliasSuffix"
+        | "displayName"
         | "category"
       >
     >

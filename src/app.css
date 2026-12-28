@@ -899,6 +899,48 @@
   padding: 10px 12px;
   white-space: nowrap;
 }
+/* Bohemia SVN: a warning banner above the commit bar. */
+.commit-force-warn {
+  margin-bottom: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--color-warning);
+  background: color-mix(in srgb, var(--color-warning) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-warning) 40%, transparent);
+  border-radius: var(--radius-md);
+  padding: 8px 10px;
+}
+.commit-force-warn code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+/* Confirm dialog body before a Bohemia force commit. */
+.commit-force-confirm p {
+  margin: 0 0 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+.commit-force-confirm p:last-child {
+  margin-bottom: 0;
+}
+.commit-force-confirm code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--color-warning);
+}
+/* The force-commit button is distinct from the normal primary commit. */
+.commit-force,
+.commit-force:hover {
+  background: var(--color-warning);
+  border-color: var(--color-warning);
+  color: #1a1a1a;
+}
+.commit-force:disabled,
+.commit-force:disabled:hover {
+  opacity: 0.45;
+  color: #1a1a1a;
+}
 /* GitHub-Desktop style: one full-width commit bar across the bottom. */
 .commit-btn-wrap {
   position: relative;
@@ -2568,6 +2610,21 @@ body.resizing-col * {
   margin-left: auto;
   font-family: var(--font-sans);
   font-size: 11px;
+  color: var(--color-text-tertiary);
+}
+/* The primary editable name field — larger so it reads as "the" field. */
+.alias-main {
+  font-size: 15px;
+  font-weight: 500;
+  padding: 10px 12px;
+}
+/* Small "or" divider between the full-name field and the prefix/suffix row. */
+.alias-or {
+  margin: 14px 0 8px;
+  text-align: center;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
   color: var(--color-text-tertiary);
 }
 .alias-actions {
