@@ -5,6 +5,11 @@ node_modules/
 dist/
 src-tauri/target/
 
+# Updater signing keys (private lives in a CI secret; public is embedded
+# in tauri.conf.json)
+src-tauri/update.key
+src-tauri/update.key.pub
+
 # Local env
 .env
 .env.*

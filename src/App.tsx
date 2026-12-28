@@ -15,6 +15,7 @@ import CloneDialog from "./components/CloneDialog";
 import AliasDialog from "./components/AliasDialog";
 import BulkAliasDialog from "./components/BulkAliasDialog";
 import SettingsDialog from "./components/SettingsDialog";
+import UpdateBanner from "./components/UpdateBanner";
 import Toast from "./components/Toast";
 
 export default function App() {
@@ -26,6 +27,16 @@ export default function App() {
   // Restore the persisted repo list once on startup.
   useEffect(() => {
     useAppStore.getState().initRepos();
+  }, []);
+
+  // Self-update: check for a new release on launch, then every 15 minutes.
+  useEffect(() => {
+    void useAppStore.getState().checkForUpdates();
+    const id = setInterval(
+      () => void useAppStore.getState().checkForUpdates(),
+      15 * 60 * 1000
+    );
+    return () => clearInterval(id);
   }, []);
 
   // Live git progress (clone/pull) streamed from the backend.
@@ -103,9 +114,12 @@ export default function App() {
 
   return (
     <div className="app">
-      <Sidebar />
-      <div className="app-main">
-        {activeRepo ? <RepoView repo={activeRepo} /> : <Welcome />}
+      <UpdateBanner />
+      <div className="app-body">
+        <Sidebar />
+        <div className="app-main">
+          {activeRepo ? <RepoView repo={activeRepo} /> : <Welcome />}
+        </div>
       </div>
       <CloneDialog />
       <AliasDialog />

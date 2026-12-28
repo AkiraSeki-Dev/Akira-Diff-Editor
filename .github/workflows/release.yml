@@ -1,0 +1,95 @@
+# Builds, signs and publishes an AKIRA Github Desktop release to GitHub
+# Releases. The Tauri updater in the running app fetches `latest.json` from
+# here, so tagging a release is how users receive in-app updates.
+#
+# HOW TO RELEASE
+#   1. Make sure `main` is green and up to date.
+#   2. Bump the version in `package.json`, `src-tauri/Cargo.toml` and
+#      `src-tauri/tauri.conf.json` (all three must match), commit + push.
+#   3. Create and push a tag of the form `vX.Y.Z` (e.g. `v0.2.0`).
+#   This workflow runs, builds the Windows installer, signs the update bundle
+#   and publishes a GitHub Release with the installer + `latest.json`.
+#
+# REQUIRED REPO SECRETS (Settings → Secrets and variables → Actions)
+#   TAURI_SIGNING_PRIVATE_KEY          → the full contents of src-tauri/update.key
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD → the key's passphrase
+#
+# Note: the private signing key is NOT committed to the repo (it is gitignored
+# locally). Only the public key (embedded in tauri.conf.json) ships with the
+# code. If you ever lose the private key you cannot sign further updates.
+
+name: Build & publish release
+
+on:
+  push:
+    tags:
+      - "v*"
+  # Allow a manual run too (uses the HEAD version, no tag).
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      # Keep the three version fields in sync with the release tag so the
+      # built binary and the updater manifest agree.
+      - name: Sync version from tag
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          V="${GITHUB_REF#refs/tags/v}"
+          node -e '
+            const fs = require("fs");
+            const v = process.argv[1];
+            const setJson = (f) => {
+              let s = fs.readFileSync(f, "utf8");
+              s = s.replace(/("version"\s*:\s*")[^"]+(")/, "$1" + v + "$2");
+              fs.writeFileSync(f, s);
+            };
+            setJson("package.json");
+            setJson("src-tauri/tauri.conf.json");
+            let c = fs.readFileSync("src-tauri/Cargo.toml", "utf8");
+            c = c.replace(/^version\s*=\s*"[^"]*"/m, "version = \"" + v + "\"");
+            fs.writeFileSync("src-tauri/Cargo.toml", c);
+            console.log("Version synced to " + v);
+          ' "$V"
+
+      - name: Install frontend dependencies
+        run: npm install
+
+      - name: Build & publish release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tauriScript: npm run tauri
+          tagName: v__VERSION__
+          releaseName: "AKIRA Github Desktop v__VERSION__"
+          releaseBody: |
+            AKIRA Github Desktop update. Install or restart to receive changes.
+          prerelease: false
+          draft: false

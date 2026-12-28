@@ -49,6 +49,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         // Tray icon: closing the window hides the app instead of quitting
         // (unsaved drafts live in memory), so the tray is the reopen point.
         .setup(|app| {

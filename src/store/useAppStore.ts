@@ -7,6 +7,7 @@ import type {
 } from "../lib/git";
 import { git } from "../lib/git";
 import { setHideToTray } from "../lib/app";
+import { checkForUpdate, installPending, type UpdateInfo } from "../lib/updater";
 
 /**
  * A repository entry in the sidebar.
@@ -80,6 +81,7 @@ const LS_ACTIVE_ACCOUNT = "akira:activeAccount";
 const LS_THEME = "akira:theme";
 const LS_HIDE_TO_TRAY = "akira:hideToTray";
 const LS_AI_BASE_URL = "akira:aiBaseUrl";
+const LS_UPDATE_SNOOZED = "akira:updateSnoozed";
 
 function loadJson<T>(key: string, fallback: T): T {
   try {
@@ -160,6 +162,10 @@ interface AppState {
   /** Repo ids targeted by the bulk prefix/suffix dialog (multi-select). */
   aliasBulkIds: string[] | null;
   toast: string | null;
+  /** An available app update (version + notes), or null when up to date. */
+  updateInfo: UpdateInfo | null;
+  /** True while an update download/install is in progress. */
+  updateInstalling: boolean;
 
   accounts: Account[];
   activeAccountId: string | null;
@@ -225,6 +231,12 @@ interface AppState {
   setCloningName: (n: string | null) => void;
   setCloneDialogOpen: (b: boolean) => void;
   showToast: (message: string) => void;
+  /** Query the update endpoint; sets `updateInfo` when something is newer. */
+  checkForUpdates: () => Promise<void>;
+  /** Download + install the found update (restarts the app on Windows). */
+  installUpdate: () => Promise<void>;
+  /** Hide the banner and stop re-nagging about this version. */
+  dismissUpdate: () => void;
 }
 
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
@@ -234,7 +246,7 @@ function persistRepos(repos: Repo[]): void {
   git.reposSave(repos).catch((e) => console.warn("reposSave failed", e));
 }
 
-export const useAppStore = create<AppState>((set) => ({
+export const useAppStore = create<AppState>((set, get) => ({
   repos: [],
   activeRepoId: null,
   activeTab: "changes",
@@ -263,6 +275,8 @@ export const useAppStore = create<AppState>((set) => ({
   aliasDialogRepoId: null,
   aliasBulkIds: null,
   toast: null,
+  updateInfo: null,
+  updateInstalling: false,
 
   accounts: loadJson<Account[]>(LS_ACCOUNTS, []),
   activeAccountId: loadJson<string | null>(LS_ACTIVE_ACCOUNT, null),
@@ -416,5 +430,29 @@ export const useAppStore = create<AppState>((set) => ({
     if (toastTimer) clearTimeout(toastTimer);
     set({ toast: message });
     toastTimer = setTimeout(() => set({ toast: null }), 4000);
+  },
+
+  checkForUpdates: async () => {
+    // Snooze: don't re-nag for a version the user already deferred.
+    const snoozed = loadJson<string | null>(LS_UPDATE_SNOOZED, null);
+    const info = await checkForUpdate();
+    set({ updateInfo: info && info.version !== snoozed ? info : null });
+  },
+  installUpdate: async () => {
+    set({ updateInstalling: true });
+    try {
+      await installPending();
+      // On Windows the app exits and the installer restarts it; the new
+      // version reports itself on its next launch.
+    } catch (e) {
+      console.warn("update install failed", e);
+      set({ updateInstalling: false, updateInfo: null });
+      get().showToast("Update install failed — please try again later.");
+    }
+  },
+  dismissUpdate: () => {
+    const info = get().updateInfo;
+    if (info) localStorage.setItem(LS_UPDATE_SNOOZED, JSON.stringify(info.version));
+    set({ updateInfo: null });
   },
 }));
