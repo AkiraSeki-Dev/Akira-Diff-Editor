@@ -21,6 +21,7 @@ mod ai;
 mod credstore;
 mod difffiles;
 mod git;
+mod github;
 mod jira;
 mod repos;
 mod svn;
@@ -203,6 +204,8 @@ pub fn run() {
             jira::jira_issue,
             jira::jira_linked,
             jira::jira_search,
+            github::github_open_issues,
+            github::github_issue,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

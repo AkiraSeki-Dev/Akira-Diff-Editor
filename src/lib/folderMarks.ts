@@ -45,6 +45,11 @@ export function isBohemiaFolder(path: string | undefined): boolean {
   return markForFolder(path) === "bohemia";
 }
 
+/** True when the folder (or an ancestor) is marked RHS. */
+export function isRhsFolder(path: string | undefined): boolean {
+  return markForFolder(path) === "rhs";
+}
+
 /** Set (or clear, with null) a folder's mark; returns the new map. */
 export function setFolderMark(
   folder: string,

@@ -44,6 +44,74 @@ fn truncate(s: &str, cap: usize) -> String {
     format!("{cut}\n[…truncated…]")
 }
 
+/// The changed-files section, shared by both prompt flavours.
+fn files_section(files: &[FileDiff]) -> String {
+    let mut s = String::from("Changed files:");
+    let mut total = 0;
+    for f in files {
+        let d = truncate(f.diff.trim(), PER_FILE_CAP);
+        let add = f.path.len() + d.len() + 8;
+        if total + add > TOTAL_CAP {
+            s.push_str("\n\n[remaining files omitted for length]");
+            break;
+        }
+        total += add;
+        s.push_str(&format!("\n\n--- {} ---\n{}", f.path, d));
+    }
+    s
+}
+
+/// RHS (StatusQuo) flavour: SVN commits feeding a public changelog. Each
+/// line starts with a changelog symbol (+ Added, - Removed, ^ Improved,
+/// @ Fixed); `ticket` is the issue reference to end the first line with
+/// (`#123` or `Fixes #123`, or empty); `issue_title` is the fetched
+/// issue's title (may be empty).
+fn build_rhs_prompt(
+    ticket: &str,
+    issue_title: &str,
+    files: &[FileDiff],
+) -> (String, String) {
+    let mut system = String::from(
+        "You write commit messages for the RHS (StatusQuo) Arma 3 mod. The \
+         message goes to an SVN commit and feeds a public changelog: each \
+         user-visible change is its own line starting with a changelog \
+         symbol — + Added, - Removed, ^ Improved, @ Fixed.\n\
+         Rules:\n\
+         - Proper English: capitalize the first letter, write item names \
+         exactly (BMP-1, PKM, M2A2 — never \"pkm\" or \"m2a2\")\n\
+         - Concise what the change does, no trailing period\n\
+         - Pick the symbol from the change: new content = +, deleted = -, \
+         refinement of existing content = ^, bug fix = @\n",
+    );
+    if !ticket.is_empty() {
+        system.push_str(&format!(
+            "- End the FIRST line with the issue reference exactly as given \
+             ({ticket}) — a single space in front, nothing after it\n"
+        ));
+    }
+    if !issue_title.is_empty() {
+        system.push_str(
+            "- The related GitHub issue title is in the user message: ground \
+             the wording in what the issue says, not just the diff\n",
+        );
+    }
+    system.push_str(
+        "Example:\n+ Added 6B7 helmet #123\n\
+         Reply with the commit message line(s) only — no quotes, no \
+         commentary, no line breaks inside a line.",
+    );
+
+    let mut user = String::new();
+    if !issue_title.is_empty() {
+        user.push_str(&format!(
+            "GitHub issue:\n{}\n\n",
+            truncate(issue_title, 500)
+        ));
+    }
+    user.push_str(&files_section(files));
+    (system, user)
+}
+
 /// Build the (system, user) prompt pair. The system prompt carries the
 /// game's commit-message convention: one line shaped like
 /// `Fixed: Prefab - Bunker_vz37 material inheritances … <ticket URL>`.
@@ -51,11 +119,15 @@ fn truncate(s: &str, cap: usize) -> String {
 /// `issue_description` are the fetched Jira ticket's fields (may be empty
 /// — the user typed a ticket but no Jira lookup happened).
 fn build_prompt(
+    rhs: bool,
     ticket: &str,
     issue_summary: &str,
     issue_description: &str,
     files: &[FileDiff],
 ) -> (String, String) {
+    if rhs {
+        return build_rhs_prompt(ticket, issue_summary, files);
+    }
     let has_issue = !issue_summary.is_empty() || !issue_description.is_empty();
     let mut system = String::from(
         "You write commit messages for the Arma 4 game repository. The \
@@ -115,18 +187,7 @@ fn build_prompt(
         user.push_str("\n\n");
     }
 
-    user.push_str("Changed files:");
-    let mut total = 0;
-    for f in files {
-        let d = truncate(f.diff.trim(), PER_FILE_CAP);
-        let add = f.path.len() + d.len() + 8;
-        if total + add > TOTAL_CAP {
-            user.push_str("\n\n[remaining files omitted for length]");
-            break;
-        }
-        total += add;
-        user.push_str(&format!("\n\n--- {} ---\n{}", f.path, d));
-    }
+    user.push_str(&files_section(files));
     (system, user)
 }
 
@@ -136,17 +197,19 @@ fn build_prompt(
 #[tauri::command]
 pub(crate) async fn ai_generate_commit_message(
     base_url: String,
+    rhs: bool,
     ticket: String,
     files: Vec<FileDiff>,
     issue_summary: String,
     issue_description: String,
 ) -> Result<String, String> {
-    crate::git::block(move || generate_sync(base_url, ticket, files, issue_summary, issue_description))
+    crate::git::block(move || generate_sync(base_url, rhs, ticket, files, issue_summary, issue_description))
         .await
 }
 
 fn generate_sync(
     base_url: String,
+    rhs: bool,
     ticket: String,
     files: Vec<FileDiff>,
     issue_summary: String,
@@ -161,6 +224,7 @@ fn generate_sync(
 
     let ticket = ticket.trim().to_string();
     let (system, user) = build_prompt(
+        rhs,
         &ticket,
         issue_summary.trim(),
         issue_description.trim(),

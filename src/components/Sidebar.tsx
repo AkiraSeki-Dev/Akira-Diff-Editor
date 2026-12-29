@@ -343,8 +343,10 @@ export default function Sidebar() {
             strokeLinejoin="round"
             aria-hidden
           >
-            <path d="M13.6 8a5.6 5.6 0 1 1-1.7-4" />
-            <path d="M13.9 1.2v3.2h-3.2" />
+            <path d="M3.5 10.5a3.75 3.75 0 0 1 7.5 0" />
+            <path d="M5.5 10.5v2.2M9 10.5v2.2" />
+            <circle cx="13.4" cy="9.7" r="1.6" />
+            <path d="M3.5 10.5 2 9.2" />
           </svg>
         </span>
       );

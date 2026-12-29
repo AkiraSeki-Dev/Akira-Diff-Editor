@@ -744,6 +744,48 @@
 .commit-message::placeholder {
   color: var(--color-text-tertiary);
 }
+
+/* ---------- RHS changelog symbol chips ---------- */
+
+.rhs-kind-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+.rhs-kind-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  font-size: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface-raised);
+  color: var(--color-text-secondary);
+  transition: border-color 0.15s ease, color 0.15s ease,
+    background 0.15s ease;
+}
+.rhs-kind-chip:hover {
+  border-color: var(--color-text-tertiary);
+  color: var(--color-text-primary);
+}
+.rhs-kind-chip.active {
+  border-color: var(--color-accent);
+  color: var(--color-text-primary);
+  background: rgba(255, 34, 0, 0.12);
+}
+.rhs-kind-sym {
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+/* RHS: the message box doubles as the multi-line changelog — taller and
+   monospace so changelog lines line up. */
+.commit-summary-rhs {
+  font-family: var(--font-mono);
+}
+
 .commit-ticket-row {
   display: flex;
   align-items: center;

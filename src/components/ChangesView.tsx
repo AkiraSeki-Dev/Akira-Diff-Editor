@@ -4,11 +4,34 @@ import { displayAlias, useAppStore } from "../store/useAppStore";
 import { git } from "../lib/git";
 import type { ChangedFile } from "../lib/git";
 import { svn } from "../lib/svn";
-import { isBohemiaFolder } from "../lib/folderMarks";
+import { isBohemiaFolder, isRhsFolder } from "../lib/folderMarks";
 import { ai, ticketUrl, ticketUrls } from "../lib/ai";
 import { jira, ticketKey, ticketKeys } from "../lib/jira";
 import type { JiraIssue, JiraLinkedItem, JiraSearchResult } from "../lib/jira";
+import {
+  github,
+  inlineIssueRefs,
+  normalizeIssueRefs,
+  type GhIssue,
+} from "../lib/github";
 import Modal from "./Modal";
+
+/**
+ * RHS (StatusQuo) changelog symbols — the character at the start of a
+ * commit line is what puts it in the public changelog.
+ */
+const RHS_KINDS = [
+  { sym: "+", label: "Added" },
+  { sym: "-", label: "Removed" },
+  { sym: "^", label: "Improved" },
+  { sym: "@", label: "Fixed" },
+] as const;
+type RhsSym = (typeof RHS_KINDS)[number]["sym"];
+
+// The RHS open-issues list belongs to RHSMODS/statusquo, not the local
+// checkout — cache it once per session so repo switches don't re-hit the
+// GitHub API (unauthenticated rate limit is 60/h).
+let ghIssuesCache: GhIssue[] | null = null;
 
 interface Props {
   repo: RepoT;
@@ -119,6 +142,14 @@ export default function ChangesView({ repo, onRefresh }: Props) {
   const [committing, setCommitting] = useState(false);
   // Bohemia SVN: must acknowledge the [Forced] bypass before committing.
   const [forceConfirm, setForceConfirm] = useState(false);
+  // RHS: open issues of RHSMODS/statusquo — resolves the titles of the
+  // issue refs typed into the message text.
+  const [ghIssues, setGhIssues] = useState<GhIssue[] | null>(ghIssuesCache);
+  const [ghErr, setGhErr] = useState<string | null>(null);
+  // RHS: issues resolved by number that weren't in the recent-100 list.
+  const [ghExtra, setGhExtra] = useState<GhIssue[] | null>(null);
+  // RHS: cursor insertion for the changelog-symbol chips.
+  const summaryRef = useRef<HTMLTextAreaElement>(null);
   const [filter, setFilter] = useState("");
   const [ctxMenu, setCtxMenu] = useState<{
     x: number;
@@ -143,8 +174,20 @@ export default function ChangesView({ repo, onRefresh }: Props) {
     setExcluded(new Set());
   }, [repo.path]);
 
+  const isSvn = repo.kind === "svn";
+  // Bohemia SVN: commits normally go through the Engine; the only in-app
+  // path is a Force commit, which tags the message [Forced] to bypass the
+  // engine requirement.
+  const isBohemiaSvn = isSvn && isBohemiaFolder(repo.category);
+  // RHS-marked content: GitHub issues (RHSMODS/statusquo) replace Jira in
+  // the ticket field, and the message follows the RHS changelog syntax
+  // (+ Added / - Removed / ^ Improved / @ Fixed per line).
+  const isRhs = isRhsFolder(repo.category);
+
   // Is a Jira Cloud email + token stored? (webview sees only the flag.)
+  // RHS repos use GitHub issues instead — skip the lookup there.
   useEffect(() => {
+    if (isRhs) return;
     let live = true;
     jira
       .credStatus()
@@ -153,7 +196,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
     return () => {
       live = false;
     };
-  }, []);
+  }, [isRhs]);
 
   // De-bounced Jira lookup as the ticket keys are typed — validates them
   // and grabs the summaries/descriptions so Generate can ground the
@@ -165,7 +208,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
     const keys = ticketKeys(ticket);
     setTicketIssues([]);
     setTicketIssueErr(null);
-    if (keys.length === 0 || !jiraCreds) return;
+    if (isRhs || keys.length === 0 || !jiraCreds) return;
     const id = ++ticketReq.current;
     const t = setTimeout(() => {
       void Promise.allSettled(
@@ -189,7 +232,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
       });
     }, 450);
     return () => clearTimeout(t);
-  }, [ticket, jiraCreds]);
+  }, [ticket, jiraCreds, isRhs]);
 
   // While the field holds a partial (not yet a full key), search Jira by
   // summary so the ticket can be found without knowing its key.
@@ -199,6 +242,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
     // Type-ahead only for a single, not-yet-a-key token — with several
     // tickets in the field there's nothing to disambiguate.
     if (
+      isRhs ||
       !jiraCreds ||
       v.length < 2 ||
       v.split(/[\s,]+/).filter(Boolean).length !== 1 ||
@@ -220,7 +264,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
         });
     }, 350);
     return () => clearTimeout(t);
-  }, [ticket, jiraCreds]);
+  }, [ticket, jiraCreds, isRhs]);
 
   // Once a ticket resolves, pull its linked work items — the sub-assets
   // (Config phases, Audio, Art…) and bugs it's tied to, like Jira's
@@ -300,6 +344,79 @@ export default function ChangesView({ repo, onRefresh }: Props) {
         passesStatus(it.status, linkedStatus)
     ) ?? [];
 
+  // ── RHS (StatusQuo): GitHub issues instead of Jira ──
+
+  // The open-issue list, once per session (module-level cache above).
+  useEffect(() => {
+    if (!isRhs) return;
+    if (ghIssuesCache) {
+      setGhIssues(ghIssuesCache);
+      return;
+    }
+    let live = true;
+    setGhIssues(null);
+    setGhErr(null);
+    github
+      .openIssues()
+      .then((res) => {
+        ghIssuesCache = res;
+        if (live) setGhIssues(res);
+      })
+      .catch((e) => live && setGhErr(String(e)));
+    return () => {
+      live = false;
+    };
+  }, [isRhs]);
+
+  // Issue refs typed inline in the message text (`#123`, `fixes #123`…).
+  const ghInlineRefs = useMemo(
+    () => (isRhs ? inlineIssueRefs(summary) : []),
+    [isRhs, summary]
+  );
+
+  // Numbers not in the recent-100 list (older issues): debounced
+  // single-number resolution so the title still shows.
+  const ghExtraReq = useRef(0);
+  useEffect(() => {
+    if (!isRhs) return;
+    setGhExtra(null);
+    const missing = ghInlineRefs.map((r) => parseInt(r.slice(1), 10)).filter(
+      (n) => !ghIssues?.some((i) => i.number === n)
+    );
+    if (missing.length === 0) return;
+    const id = ++ghExtraReq.current;
+    const t = setTimeout(() => {
+      void Promise.allSettled(
+        missing.slice(0, 5).map((n) => github.issue(n))
+      ).then((res) => {
+        if (ghExtraReq.current !== id) return;
+        setGhExtra(
+          res
+            .filter(
+              (r): r is PromiseFulfilledResult<GhIssue> =>
+                r.status === "fulfilled" && r.value !== null
+            )
+            .map((r) => r.value)
+        );
+      });
+    }, 450);
+    return () => clearTimeout(t);
+  }, [isRhs, ghInlineRefs, ghIssues]);
+
+  // Every inline issue ref that resolved to a title (list + by number).
+  const ghResolved = useMemo(() => {
+    if (!isRhs) return [];
+    const out: GhIssue[] = [];
+    for (const ref of ghInlineRefs) {
+      const n = parseInt(ref.slice(1), 10);
+      const hit =
+        ghIssues?.find((i) => i.number === n) ??
+        ghExtra?.find((i) => i.number === n);
+      if (hit) out.push(hit);
+    }
+    return out;
+  }, [isRhs, ghInlineRefs, ghIssues, ghExtra]);
+
   // Close the row context menu on any click / Escape / window blur.
   useEffect(() => {
     if (!ctxMenu) return;
@@ -342,11 +459,6 @@ export default function ChangesView({ repo, onRefresh }: Props) {
       showToast(`Could not open file: ${String(e)}`)
     );
 
-  const isSvn = repo.kind === "svn";
-  // Bohemia SVN: commits normally go through the Engine; the only in-app
-  // path is a Force commit, which tags the message [Forced] to bypass the
-  // engine requirement.
-  const isBohemiaSvn = isSvn && isBohemiaFolder(repo.category);
   const files = status?.files ?? [];
   // Unmerged files (U in either slot) are merge conflicts.
   const isConflict = (f: ChangedFile) =>
@@ -376,8 +488,32 @@ export default function ChangesView({ repo, onRefresh }: Props) {
   // ("Create x.js", "Update y.ts"…) and updates with the selection.
   // Several files: the field is free for the user to write.
   const singleFile = checkedFiles.length === 1 ? checkedFiles[0] : null;
-  const autoText = singleFile
-    ? `${verbFor(singleFile)} ${baseName(singleFile.path)}`
+  // RHS: no auto-text — the big box is freeform changelog text and the
+  // symbol chips type the symbol in.
+  const autoText =
+    !isRhs && singleFile
+      ? `${verbFor(singleFile)} ${baseName(singleFile.path)}`
+      : null;
+
+  // RHS symbol chip: insert "sym " at the textarea's cursor (the selection
+  // survives the button taking focus) and refocus past it, so the user
+  // types the asset right after. Unfocused box → insert at the start.
+  const insertRhsSym = (sym: RhsSym) => {
+    const ta = summaryRef.current;
+    setSummaryTouched(true);
+    const start = ta?.selectionStart ?? 0;
+    const end = ta?.selectionEnd ?? start;
+    setSummary((s) => s.slice(0, start) + `${sym} ` + s.slice(end));
+    requestAnimationFrame(() => {
+      if (!ta) return;
+      ta.focus();
+      const p = start + sym.length + 1;
+      ta.setSelectionRange(p, p);
+    });
+  };
+  // The chip reflecting the first line's leading symbol (display only).
+  const rhsKindEff: RhsSym | null = /^[+-^@]/.test(summary.trimStart())
+    ? (summary.trimStart()[0] as RhsSym)
     : null;
   // Hover tooltip above the darkened commit button (GitHub style).
   const commitTip =
@@ -510,23 +646,30 @@ export default function ChangesView({ repo, onRefresh }: Props) {
     );
   };
 
+  /**
+   * The exact message the commit will carry. RHS: the box text IS the
+   * multi-line changelog — symbols typed by the chips, issue refs typed
+   * inline at the end — so only the keyword spacing is normalized
+   * (`fixes#123` → `fixes #123`). Bohemia/git: the one line with Jira
+   * URLs appended, plus the body.
+   */
+  const assembleMessage = () => {
+    if (isRhs) return normalizeIssueRefs(summary.trim());
+    let line = summary.trim();
+    for (const u of ticketUrls(ticket)) {
+      if (!line.includes(u)) line += ` ${u}`;
+    }
+    const desc = description.trim();
+    if (isSvn || !desc) return line;
+    return `${line}\n\n${desc}`;
+  };
+
   const commit = async () => {
     if (!summary.trim() || checkedCount === 0) {
       // The button is darkened when it can't fire — no toast.
       return;
     }
-    const desc = description.trim();
-    // Optional JIRA tickets (several allowed): same line, space-separated
-    // (the game's one-line convention) — unless the generated summary
-    // already carries a URL. SVN has no separate description — its log
-    // message is the one line only.
-    const s = summary.trim();
-    let firstLine = s;
-    for (const u of ticketUrls(ticket)) {
-      if (!firstLine.includes(u)) firstLine += ` ${u}`;
-    }
-    const fullMessage =
-      isSvn || !desc ? firstLine : `${firstLine}\n\n${desc}`;
+    const fullMessage = assembleMessage();
     // Line-level selection from the diff gutter: what's ticked is what
     // gets committed. `content` is the exact file text to stage.
     const partial = lineSel && lineSel.content != null ? lineSel : null;
@@ -650,23 +793,35 @@ export default function ChangesView({ repo, onRefresh }: Props) {
         repo.path,
         checkedFiles.map((f) => f.path)
       );
+      const rhsRefs = inlineIssueRefs(summary);
       const text = await ai.generate(
         useAppStore.getState().aiBaseUrl,
-        ticketUrls(ticket).join(" "),
+        isRhs,
+        isRhs ? rhsRefs.join(" ") : ticketUrls(ticket).join(" "),
         files,
-        // Every ticket's title, keyed — the LLM grounds the message in
-        // all of them, not just the first.
-        ticketIssues.map((i) => `${i.key}: ${i.summary}`).join("\n"),
-        ticketIssues[0]?.description ?? ""
+        isRhs
+          ? ghResolved.map((i) => `#${i.number}: ${i.title}`).join("\n")
+          : // Every ticket's title, keyed — the LLM grounds the message in
+            // all of them, not just the first.
+            ticketIssues.map((i) => `${i.key}: ${i.summary}`).join("\n"),
+        isRhs ? "" : ticketIssues[0]?.description ?? ""
       );
-      // First line = subject (summary), the rest = body (description).
-      const nl = text.indexOf("\n");
-      if (nl === -1) {
+      if (isRhs) {
+        // The RHS output is already changelog-shaped (symbol-led lines,
+        // ref at the end) — keep it verbatim in the big box; the chip
+        // derives from the leading symbol.
         setSummary(text.trim());
         setDescription("");
       } else {
-        setSummary(text.slice(0, nl).trim());
-        setDescription(text.slice(nl + 1).trim());
+        // First line = subject (summary), the rest = body (description).
+        const nl = text.indexOf("\n");
+        if (nl === -1) {
+          setSummary(text.trim());
+          setDescription("");
+        } else {
+          setSummary(text.slice(0, nl).trim());
+          setDescription(text.slice(nl + 1).trim());
+        }
       }
       setSummaryTouched(true);
     } catch (e) {
@@ -697,12 +852,17 @@ export default function ChangesView({ repo, onRefresh }: Props) {
         .trim()
     );
 
-  // Copy the final one-line message (summary + ticket URLs, exactly what
-  // the commit will carry) — for pasting into the engine to validate.
+  // Copy the final message (exactly what the commit will carry) — for
+  // pasting into the engine to validate (Bohemia) or the SVN client (RHS).
   const copyMessage = async () => {
-    const urls = ticketUrls(ticket);
-    let line = summary.trim();
-    for (const u of urls) if (line && !line.includes(u)) line += ` ${u}`;
+    const line = isRhs
+      ? assembleMessage()
+      : (() => {
+          let l = summary.trim();
+          for (const u of ticketUrls(ticket))
+            if (l && !l.includes(u)) l += ` ${u}`;
+          return l;
+        })();
     if (!line) return;
     try {
       await navigator.clipboard.writeText(line);
@@ -824,27 +984,60 @@ export default function ChangesView({ repo, onRefresh }: Props) {
         </div>
       ) : (
         <div className="commit-panel">
-          {/* Three lines tall — long generated messages fit without a
-              scrollbar. */}
+          {/* RHS: click a symbol to type it into the box at the cursor. */}
+          {isRhs && (
+            <div className="rhs-kind-row">
+              {RHS_KINDS.map((k) => (
+                <button
+                  key={k.sym}
+                  type="button"
+                  className={
+                    "rhs-kind-chip" + (rhsKindEff === k.sym ? " active" : "")
+                  }
+                  title={`Type "${k.sym} " into the box (${k.label}) — lines with a symbol go to the public changelog`}
+                  onClick={() => insertRhsSym(k.sym)}
+                >
+                  <span className="rhs-kind-sym">{k.sym}</span> {k.label}
+                </button>
+              ))}
+            </div>
+          )}
+          {/* The message box. Non-RHS: the one-line summary (Enter commits).
+              RHS: a big freeform changelog — chips type the symbol, issue
+              refs typed inline at the end (#1113 / fixes #1113); Enter is a
+              newline, Ctrl+Enter commits. */}
           <textarea
-            className="commit-summary"
-            rows={3}
+            className={isRhs ? "commit-summary commit-summary-rhs" : "commit-summary"}
+            rows={isRhs ? 6 : 3}
+            ref={isRhs ? summaryRef : undefined}
             value={summary}
             onChange={(e) => {
               setSummary(e.target.value);
               setSummaryTouched(true);
             }}
             onKeyDown={(e) => {
+              if (isRhs) {
+                if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+                  e.preventDefault();
+                  commitOrConfirm();
+                }
+                return;
+              }
               if (e.key === "Enter") {
                 e.preventDefault();
                 commitOrConfirm();
               }
             }}
             disabled={autoText !== null && !summaryTouched}
-            placeholder="Summary (required)"
+            placeholder={
+              isRhs
+                ? "Changelog — click a symbol, type the asset; end the line with #N or fixes #N"
+                : "Summary (required)"
+            }
           />
-          {/* SVN's log message is the single line only — no body. */}
-          {!isSvn && (
+          {/* SVN's log message is the single line only — no body. RHS has
+              no body either — its one box IS the multi-line changelog. */}
+          {!isSvn && !isRhs && (
             <textarea
               className="commit-message"
               rows={2}
@@ -853,14 +1046,25 @@ export default function ChangesView({ repo, onRefresh }: Props) {
               placeholder="Description (optional)"
             />
           )}
+          {/* RHS: issue refs are typed into the box itself — the Jira
+              ticket row doesn't apply. */}
+          {!isRhs && (
           <div className="commit-ticket-row">
             <input
               className="commit-ticket"
               value={ticket}
               onChange={(e) => setTicket(e.target.value)}
               spellCheck={false}
-              placeholder="JIRA tickets (optional, several ok)"
-              title="e.g. A4-7343 or a full URL; several = space-separated — all appended to the message, Jira Cloud for plain ids"
+              placeholder={
+                isRhs
+                  ? "GitHub issue (optional — number, #N or title)"
+                  : "JIRA tickets (optional, several ok)"
+              }
+              title={
+                isRhs
+                  ? "e.g. 123, #123 or an issues URL; several = space-separated — appended to the message as #123"
+                  : "e.g. A4-7343 or a full URL; several = space-separated — all appended to the message, Jira Cloud for plain ids"
+              }
             />
             {ticketIssues.length > 0 ? (
               <span
@@ -885,7 +1089,9 @@ export default function ChangesView({ repo, onRefresh }: Props) {
               </span>
             )}
           </div>
-          {ticketUrls(ticket).length > 1 && (
+          )}
+          {/* Jira multi-ticket chips — × removes from the message. */}
+          {!isRhs && ticketUrls(ticket).length > 1 && (
             <div className="ticket-chips">
               {ticketUrls(ticket).map((u) => (
                 <span key={u} className="ticket-chip" title={u}>
@@ -899,6 +1105,43 @@ export default function ChangesView({ repo, onRefresh }: Props) {
                   </button>
                 </span>
               ))}
+            </div>
+          )}
+          {/* RHS: the issue refs typed into the box — chips confirm which
+              ones GitHub will see (tooltip: resolved title). */}
+          {isRhs && ghInlineRefs.length > 0 && (
+            <div className="ticket-chips">
+              {ghInlineRefs.map((u) => {
+                const hit = ghResolved.find((i) => `#${i.number}` === u);
+                // A close keyword (fixes/closes/resolves) before the ref is
+                // what makes GitHub close the issue when the commit lands.
+                const closes = new RegExp(
+                  `(?:fixes?|closes?|resolves?)\\s*#${u.slice(1)}\\b`,
+                  "i"
+                ).test(summary);
+                return (
+                  <span
+                    key={u}
+                    className="ticket-chip"
+                    title={
+                      hit
+                        ? `#${hit.number}: ${hit.title} — ${
+                            closes
+                              ? "GitHub will close this issue on commit"
+                              : "plain ref — type “fixes” before it to auto-close"
+                          }`
+                        : `https://github.com/RHSMODS/statusquo/issues/${u.slice(1)}`
+                    }
+                  >
+                    {hit ? `#${hit.number} · ${hit.title}` : u}
+                  </span>
+                );
+              })}
+            </div>
+          )}
+          {isRhs && ghErr && (
+            <div className="commit-ticket-info err" style={{ margin: "4px 0" }}>
+              Couldn't load issues to resolve titles: {ghErr}
             </div>
           )}
           {ticketSearch !== null && ticketSearch.length > 0 && (
@@ -1051,7 +1294,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
               className="btn btn-ghost btn-sm commit-generate"
               onClick={() => void copyMessage()}
               disabled={committing || generating || !summary.trim()}
-              title="Copy the one-line message (with ticket URLs) to paste into the engine"
+              title="Copy the final message (exactly what the commit will carry)"
             >
               ⧉ Copy
             </button>

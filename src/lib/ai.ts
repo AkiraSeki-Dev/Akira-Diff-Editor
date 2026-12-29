@@ -48,6 +48,7 @@ export const ai = {
     invoke<FileDiff[]>("diff_files", { kind, repo, paths }),
   generate: (
     baseUrl: string,
+    rhs: boolean,
     ticket: string,
     files: FileDiff[],
     issueSummary = "",
@@ -55,6 +56,7 @@ export const ai = {
   ) =>
     invoke<string>("ai_generate_commit_message", {
       baseUrl,
+      rhs,
       ticket,
       files,
       issueSummary,
