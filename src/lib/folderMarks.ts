@@ -26,13 +26,17 @@ export function loadFolderMarks(): FolderMarkMap {
 /**
  * The mark on `path` or its nearest marked ancestor (a repo filed under
  * "Bohemia Interactive/Assets" inherits a mark on "Bohemia Interactive").
+ * The map comes from the store (`useAppStore.folderMarks`) so views
+ * re-render when a mark changes.
  */
-export function markForFolder(path: string | undefined): FolderMark | undefined {
+export function markForFolder(
+  path: string | undefined,
+  marks: FolderMarkMap
+): FolderMark | undefined {
   if (!path) return undefined;
-  const all = loadAll();
   let p = path;
   while (p) {
-    const m = all[p];
+    const m = marks[p];
     if (m) return m;
     const idx = p.lastIndexOf("/");
     p = idx > 0 ? p.slice(0, idx) : "";
@@ -41,13 +45,19 @@ export function markForFolder(path: string | undefined): FolderMark | undefined 
 }
 
 /** True when the folder (or an ancestor) is marked Bohemia. */
-export function isBohemiaFolder(path: string | undefined): boolean {
-  return markForFolder(path) === "bohemia";
+export function isBohemiaFolder(
+  path: string | undefined,
+  marks: FolderMarkMap
+): boolean {
+  return markForFolder(path, marks) === "bohemia";
 }
 
 /** True when the folder (or an ancestor) is marked RHS. */
-export function isRhsFolder(path: string | undefined): boolean {
-  return markForFolder(path) === "rhs";
+export function isRhsFolder(
+  path: string | undefined,
+  marks: FolderMarkMap
+): boolean {
+  return markForFolder(path, marks) === "rhs";
 }
 
 /** Set (or clear, with null) a folder's mark; returns the new map. */

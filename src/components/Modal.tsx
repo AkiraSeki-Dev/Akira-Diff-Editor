@@ -4,6 +4,8 @@ interface ModalProps {
   title: string;
   onClose: () => void;
   children: ReactNode;
+  /** Extra class for size variants (e.g. "modal-wide" for Settings). */
+  className?: string;
 }
 
 /**
@@ -11,7 +13,12 @@ interface ModalProps {
  * on the backdrop — a drag-select that ends outside the dialog won't dismiss
  * it (the browser fires the click on the common ancestor in that case).
  */
-export default function Modal({ title, onClose, children }: ModalProps) {
+export default function Modal({
+  title,
+  onClose,
+  children,
+  className,
+}: ModalProps) {
   const downOnBackdrop = useRef(false);
   return (
     <div
@@ -23,7 +30,10 @@ export default function Modal({ title, onClose, children }: ModalProps) {
         if (downOnBackdrop.current && e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
+      <div
+        className={`modal${className ? ` ${className}` : ""}`}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="modal-title">{title}</div>
         {children}
       </div>

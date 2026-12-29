@@ -5,11 +5,21 @@ import { appInfo, git } from "../lib/git";
 import { svn } from "../lib/svn";
 import { useEffect, useState } from "react";
 
+const PULL_STATUS_LABEL: Record<string, string> = {
+  queued: "queued",
+  pulling: "pulling…",
+  done: "pulled",
+  conflicts: "conflicts",
+  failed: "failed",
+};
+
 export default function Welcome() {
   const showToast = useAppStore((s) => s.showToast);
   const addRepo = useAppStore((s) => s.addRepo);
   const selectRepo = useAppStore((s) => s.selectRepo);
   const setCloneDialogOpen = useAppStore((s) => s.setCloneDialogOpen);
+  const pullQueue = useAppStore((s) => s.pullQueue);
+  const setPullQueue = useAppStore((s) => s.setPullQueue);
   const [info, setInfo] = useState<{ name: string; version: string } | null>(
     null
   );
@@ -58,6 +68,50 @@ export default function Welcome() {
             Clone from URL
           </button>
         </div>
+
+        {pullQueue.length > 0 && (
+          <div className="pull-queue">
+            <div className="pull-queue-head">
+              <span>
+                Pulling{" "}
+                {pullQueue.filter(
+                  (i) => i.status === "pulling" || i.status === "queued"
+                ).length}{" "}
+                of {pullQueue.length}
+              </span>
+              <button
+                className="pull-queue-dismiss"
+                title="Dismiss"
+                onClick={() => setPullQueue([])}
+              >
+                ×
+              </button>
+            </div>
+            <div className="pull-queue-list">
+              {pullQueue.map((it) => (
+                <div key={it.id} className="pull-queue-row">
+                  <span className={`pq-icon ${it.status}`}>
+                    {it.status === "pulling" ? (
+                      <span className="pq-spin" />
+                    ) : it.status === "queued" ? (
+                      <span className="pq-dot" />
+                    ) : (
+                      {
+                        done: "✓",
+                        conflicts: "!",
+                        failed: "✕",
+                      }[it.status]
+                    )}
+                  </span>
+                  <span className="pull-queue-name">{it.name}</span>
+                  <span className="pull-queue-status">
+                    {PULL_STATUS_LABEL[it.status]}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {info && (
           <div className="welcome-meta">

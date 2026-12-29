@@ -3,6 +3,7 @@ import type { Repo } from "../store/useAppStore";
 import { useAppStore } from "../store/useAppStore";
 import { git, type UpstreamDiff, type RepoStatus } from "../lib/git";
 import { svn } from "../lib/svn";
+import { formatTimestamp, type FormattingPrefs } from "../lib/format";
 import { startColResize } from "../lib/resize";
 import ChangesView from "./ChangesView";
 import HistoryView from "./HistoryView";
@@ -30,19 +31,18 @@ function saveSvnUnchecked(
   localStorage.setItem(LS_SVN_UNCHECKED, JSON.stringify(v));
 }
 
-function timeAgo(t: number): string {
-  const m = Math.floor((Date.now() - t) / 60000);
-  if (m < 1) return "just now";
-  if (m < 60) return `${m} minute${m === 1 ? "" : "s"} ago`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `${h} hour${h === 1 ? "" : "s"} ago`;
-  return new Date(t).toLocaleString();
+// Sync timestamps honour the user's Formatting prefs (Settings →
+// Appearance): relative ("3 hours ago") or an absolute date/time in the
+// chosen formats.
+function timeAgo(t: number, p: FormattingPrefs): string {
+  return formatTimestamp(t, p);
 }
 
 export default function RepoView({ repo }: { repo: Repo }) {
   const status = useAppStore((s) => s.status);
   const setStatus = useAppStore((s) => s.setStatus);
   const setStatusError = useAppStore((s) => s.setStatusError);
+  const formatting = useAppStore((s) => s.formatting);
   const merge = useAppStore((s) => s.merge);
   const setMerge = useAppStore((s) => s.setMerge);
   const refreshNonce = useAppStore((s) => s.refreshNonce);
@@ -464,7 +464,7 @@ export default function RepoView({ repo }: { repo: Repo }) {
             : "Merge the fetched commits into this branch"
           : lastSynced === null
             ? "Fetch from origin"
-            : `Fetch from origin (last fetched ${timeAgo(lastSynced)})`;
+            : `Fetch from origin (last fetched ${timeAgo(lastSynced, formatting)})`;
   // Live pull percentage, e.g. "Receiving objects: 52% (…)" → 52.
   const pullPct =
     gitProgress?.phase === "pull"
@@ -496,7 +496,7 @@ export default function RepoView({ repo }: { repo: Repo }) {
               ? gitProgress.line
               : lastSynced === null
                 ? "Not fetched yet"
-                : `Last fetched ${timeAgo(lastSynced)}`}
+                : `Last fetched ${timeAgo(lastSynced, formatting)}`}
           </span>
         </span>
         {ahead > 0 && <span className="sync-pill">{ahead} ↑</span>}
@@ -631,7 +631,7 @@ export default function RepoView({ repo }: { repo: Repo }) {
                   <span className="hb-weak">
                     {lastSynced === null
                       ? "svn update"
-                      : `Last updated ${timeAgo(lastSynced)}`}
+                      : `Last updated ${timeAgo(lastSynced, formatting)}`}
                   </span>
                 </span>
                 <span className="hb-caret">▾</span>

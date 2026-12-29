@@ -70,11 +70,12 @@ export default function App() {
         .showToast("Restored from the tray — unsaved edits were kept.");
     });
     // Tray menu "Account" / "Theme": the window is already surfaced by the
-    // backend (payload = the tab), so just open the dialog there.
+    // backend (payload = the tab), so just open the dialog there. "Theme"
+    // maps to the Appearance tab.
     const unSettings = listen<"account" | "theme">("app://tray-settings", (e) => {
       useAppStore
         .getState()
-        .openSettings(e.payload === "theme" ? "theme" : "account");
+        .openSettings(e.payload === "theme" ? "appearance" : "account");
     });
     // Mirror the persisted close behaviour into the backend, which makes
     // the actual CloseRequested decision (hide-to-tray vs. exit).

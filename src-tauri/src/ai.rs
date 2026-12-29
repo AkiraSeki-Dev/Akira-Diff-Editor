@@ -1,7 +1,11 @@
 use serde::Deserialize;
 
-/// Credential Manager target for the ai.bistudio.com API key.
+/// Credential Manager target for the ai.bistudio.com API key (Bohemia
+/// repos only).
 const CRED_TARGET: &str = "akira-github-desktop";
+/// Credential Manager target for the EXTERNAL (non-Bohemia) AI key —
+/// any OpenAI-compatible provider the user points at.
+const CRED_TARGET_EXT: &str = "akira-github-desktop-external";
 
 /// Per-file and total caps on the diff text sent to the LLM — the model
 /// has a 250K context, but commit messages don't need more than this.
@@ -28,6 +32,30 @@ pub(crate) async fn ai_key_set(key: String) -> Result<(), String> {
 #[tauri::command]
 pub(crate) async fn ai_key_clear() -> Result<(), String> {
     crate::git::block(|| crate::credstore::del(CRED_TARGET)).await
+}
+
+// --- External (non-Bohemia) AI key — same pattern, separate target. ---
+
+/// Whether an external AI API key is stored (never its value).
+#[tauri::command]
+pub(crate) async fn ext_ai_key_status() -> Result<bool, String> {
+    crate::git::block(|| {
+        Ok(crate::credstore::get(CRED_TARGET_EXT).is_ok())
+    }).await
+}
+
+#[tauri::command]
+pub(crate) async fn ext_ai_key_set(key: String) -> Result<(), String> {
+    let key = key.trim().to_string();
+    if key.is_empty() {
+        return Err("API key is empty".into());
+    }
+    crate::git::block(move || crate::credstore::set(CRED_TARGET_EXT, &key)).await
+}
+
+#[tauri::command]
+pub(crate) async fn ext_ai_key_clear() -> Result<(), String> {
+    crate::git::block(|| crate::credstore::del(CRED_TARGET_EXT)).await
 }
 
 #[derive(Deserialize)]
@@ -112,6 +140,23 @@ fn build_rhs_prompt(
     (system, user)
 }
 
+/// Generic flavour for unmarked (non-Bohemia, non-RHS) repos: a plain,
+/// conventional commit message with no game-specific convention.
+fn build_generic_prompt(files: &[FileDiff]) -> (String, String) {
+    let system = String::from(
+        "You write concise, accurate commit messages.\n\
+         Rules:\n\
+         - First line: a short subject in the imperative mood (\"Add …\", \
+          \"Fix …\"), under ~72 characters, no trailing period\n\
+         - Only if the change is non-obvious, add a blank line then a brief \
+          body explaining what/why\n\
+         - Ground the wording in the actual changed files, not assumptions\n\
+         Reply with the commit message only — no quotes, no commentary.",
+    );
+    let user = files_section(files);
+    (system, user)
+}
+
 /// Build the (system, user) prompt pair. The system prompt carries the
 /// game's commit-message convention: one line shaped like
 /// `Fixed: Prefab - Bunker_vz37 material inheritances … <ticket URL>`.
@@ -120,6 +165,7 @@ fn build_rhs_prompt(
 /// — the user typed a ticket but no Jira lookup happened).
 fn build_prompt(
     rhs: bool,
+    generic: bool,
     ticket: &str,
     issue_summary: &str,
     issue_description: &str,
@@ -127,6 +173,9 @@ fn build_prompt(
 ) -> (String, String) {
     if rhs {
         return build_rhs_prompt(ticket, issue_summary, files);
+    }
+    if generic {
+        return build_generic_prompt(files);
     }
     let has_issue = !issue_summary.is_empty() || !issue_description.is_empty();
     let mut system = String::from(
@@ -191,25 +240,40 @@ fn build_prompt(
     (system, user)
 }
 
-/// Generate a commit message via the ai.bistudio.com OpenAI-compatible
-/// endpoint (model `qwen-coder`). The API key is read from the Windows
-/// Credential Manager — it never crosses into the webview.
+/// Generate a commit message via an external chat endpoint.
+/// `provider` selects which stored key to use: `"bi"` (ai.bistudio.com,
+/// Bohemia repos, model `qwen-coder`) or `"external"` (the user's own
+/// provider, model passed in). `api` selects the request/response shape:
+/// `"openai"` (OpenAI, Mistral, Groq, DeepSeek, OpenRouter, Ollama, any
+/// OpenAI-compatible endpoint), `"anthropic"` (Messages API) or
+/// `"google"` (Gemini generateContent). `generic` switches the prompt to
+/// the provider-agnostic flavour for unmarked repos. The API key is read
+/// from the Windows Credential Manager — it never crosses into the
+/// webview.
 #[tauri::command]
 pub(crate) async fn ai_generate_commit_message(
+    provider: String,
+    api: String,
     base_url: String,
+    model: String,
     rhs: bool,
+    generic: bool,
     ticket: String,
     files: Vec<FileDiff>,
     issue_summary: String,
     issue_description: String,
 ) -> Result<String, String> {
-    crate::git::block(move || generate_sync(base_url, rhs, ticket, files, issue_summary, issue_description))
+    crate::git::block(move || generate_sync(provider, api, base_url, model, rhs, generic, ticket, files, issue_summary, issue_description))
         .await
 }
 
 fn generate_sync(
+    provider: String,
+    api: String,
     base_url: String,
+    model: String,
     rhs: bool,
+    generic: bool,
     ticket: String,
     files: Vec<FileDiff>,
     issue_summary: String,
@@ -218,36 +282,79 @@ fn generate_sync(
     if files.is_empty() {
         return Err("no files to generate a message for".into());
     }
-    let key = crate::credstore::get(CRED_TARGET).map_err(|_| {
-        "No ai.bistudio.com API key stored — add it in Settings → AI".to_string()
-    })?;
+    let external = provider == "external";
+    let (target, missing) = if external {
+        (CRED_TARGET_EXT, "No external AI API key stored — add it in Settings → Integrations")
+    } else {
+        (CRED_TARGET, "No ai.bistudio.com API key stored — add it in Settings → Integrations")
+    };
+    let key = crate::credstore::get(target).map_err(|_| missing.to_string())?;
+    // The BI provider pins its model; the external one uses what the user
+    // set (fall back to a safe default if left blank).
+    let model: String = if external {
+        let m = model.trim().to_string();
+        if m.is_empty() { "gpt-4o-mini".to_string() } else { m }
+    } else {
+        "qwen-coder".to_string()
+    };
 
     let ticket = ticket.trim().to_string();
     let (system, user) = build_prompt(
         rhs,
+        generic,
         &ticket,
         issue_summary.trim(),
         issue_description.trim(),
         &files,
     );
 
-    let url = format!(
-        "{}/chat/completions",
-        base_url.trim().trim_end_matches('/')
-    );
-    let body = serde_json::json!({
-        "model": "qwen-coder",
-        "temperature": 0.3,
-        "max_tokens": 500,
-        "messages": [
-            { "role": "system", "content": system },
-            { "role": "user", "content": user }
-        ]
-    });
+    // The three request shapes: OpenAI-compatible chat completions (most
+    // providers), Anthropic Messages, and Gemini generateContent.
+    let base = base_url.trim().trim_end_matches('/');
+    let (url, body, auth) = if api == "anthropic" {
+        // Anthropic takes the system prompt as a top-level field, not a
+        // message, and authenticates via x-api-key.
+        let url = format!("{base}/v1/messages");
+        let body = serde_json::json!({
+            "model": model,
+            "max_tokens": 500,
+            "system": system,
+            "messages": [
+                { "role": "user", "content": user }
+            ]
+        });
+        (url, body, "anthropic".to_string())
+    } else if api == "google" {
+        let url = format!("{base}/v1beta/models/{model}:generateContent");
+        let body = serde_json::json!({
+            "systemInstruction": { "parts": [ { "text": system } ] },
+            "contents": [ { "role": "user", "parts": [ { "text": user } ] } ],
+            "generationConfig": { "temperature": 0.3, "maxOutputTokens": 500 }
+        });
+        (url, body, "google".to_string())
+    } else {
+        let url = format!("{base}/chat/completions");
+        let body = serde_json::json!({
+            "model": model,
+            "temperature": 0.3,
+            "max_tokens": 500,
+            "messages": [
+                { "role": "system", "content": system },
+                { "role": "user", "content": user }
+            ]
+        });
+        (url, body, "openai".to_string())
+    };
 
-    let resp = reqwest::blocking::Client::new()
-        .post(&url)
-        .header("Authorization", format!("Bearer {key}"))
+    let req = reqwest::blocking::Client::new().post(&url);
+    let req = match auth.as_str() {
+        "anthropic" => req
+            .header("x-api-key", key.clone())
+            .header("anthropic-version", "2023-06-01"),
+        "google" => req.header("x-goog-api-key", key.clone()),
+        _ => req.header("Authorization", format!("Bearer {key}")),
+    };
+    let resp = req
         .json(&body)
         .send()
         .map_err(|e| format!("request to {url} failed: {e}"))?;
@@ -258,12 +365,31 @@ fn generate_sync(
     }
     let v: serde_json::Value =
         serde_json::from_str(&text).map_err(|e| format!("bad API response: {e}"))?;
-    v.get("choices")
-        .and_then(|c| c.get(0))
-        .and_then(|c| c.get("message"))
-        .and_then(|m| m.get("content"))
-        .and_then(|c| c.as_str())
-        .map(|s| s.trim().to_string())
+    // Each shape nests the answer in a different place.
+    let content = if api == "anthropic" {
+        v.get("content")
+            .and_then(|c| c.get(0))
+            .and_then(|c| c.get("text"))
+            .and_then(|t| t.as_str())
+            .map(|s| s.trim().to_string())
+    } else if api == "google" {
+        v.get("candidates")
+            .and_then(|c| c.get(0))
+            .and_then(|c| c.get("content"))
+            .and_then(|c| c.get("parts"))
+            .and_then(|p| p.get(0))
+            .and_then(|p| p.get("text"))
+            .and_then(|t| t.as_str())
+            .map(|s| s.trim().to_string())
+    } else {
+        v.get("choices")
+            .and_then(|c| c.get(0))
+            .and_then(|c| c.get("message"))
+            .and_then(|m| m.get("content"))
+            .and_then(|c| c.as_str())
+            .map(|s| s.trim().to_string())
+    };
+    content
         .filter(|s| !s.is_empty())
         .ok_or_else(|| "the model returned an empty message".into())
 }

@@ -226,8 +226,12 @@
 .repo-group-caret.collapsed {
   transform: rotate(-90deg);
 }
+/* width:auto — with the 12px indent a literal width:100% would overflow
+   the list by 12px and clip the right edge (the … button); auto lets the
+   column-flex stretch fill the remaining width instead. */
 .repo-item.nested {
   margin-left: 12px;
+  width: auto;
 }
 .repo-item {
   cursor: grab;
@@ -304,10 +308,16 @@
   border: none;
   background: transparent;
   color: var(--color-text-secondary);
-  font-size: 15px;
-  line-height: 1;
-  padding: 2px 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 5px;
   border-radius: var(--radius-md);
+}
+/* The "more" affordance is a drawn three-dot icon, not a text glyph, so it
+   centres on the row axis instead of sitting on the baseline. */
+.repo-item-more .more-dots {
+  display: block;
 }
 .repo-item:hover .repo-item-more {
   visibility: visible;
@@ -323,6 +333,12 @@
   height: 7px;
   border-radius: 50%;
   background: var(--color-accent);
+}
+.repo-item-spin {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .repo-actions {
@@ -421,6 +437,103 @@
 .welcome-meta {
   margin-top: 32px;
   font-size: 12px;
+  color: var(--color-text-tertiary);
+}
+
+/* ---------- Mass-pull queue (home view) ---------- */
+
+.pull-queue {
+  margin-top: 28px;
+  width: 420px;
+  max-width: 100%;
+  background: var(--color-surface);
+  border: 0.5px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+.pull-queue-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-text-secondary);
+  border-bottom: 0.5px solid var(--color-border);
+}
+.pull-queue-dismiss {
+  border: none;
+  background: transparent;
+  color: var(--color-text-tertiary);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+.pull-queue-dismiss:hover {
+  color: var(--color-text-primary);
+}
+.pull-queue-list {
+  max-height: 320px;
+  overflow-y: auto;
+}
+.pull-queue-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  font-size: 12px;
+}
+.pull-queue-row + .pull-queue-row {
+  border-top: 0.5px solid var(--color-border-tertiary, var(--color-border));
+}
+.pq-icon {
+  width: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  flex: none;
+}
+.pq-icon.done {
+  color: var(--color-success);
+}
+.pq-icon.conflicts {
+  color: var(--color-warning);
+  font-weight: 500;
+}
+.pq-icon.failed {
+  color: var(--color-text-danger);
+}
+.pq-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-text-tertiary);
+}
+.pq-spin {
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--color-border-secondary, var(--color-border));
+  border-top-color: var(--color-accent);
+  border-radius: 50%;
+  animation: pqspin 0.8s linear infinite;
+}
+@keyframes pqspin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.pull-queue-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pull-queue-status {
+  flex: none;
+  font-size: 11px;
   color: var(--color-text-tertiary);
 }
 
@@ -779,6 +892,18 @@
 .rhs-kind-sym {
   font-family: var(--font-mono);
   font-weight: 600;
+}
+/* The "fixes #" / "jira tickets" chips are actions, not changelog
+   symbols — set them off with a dashed border (same 6px gap as the
+   row's other chips). */
+.rhs-fixes-chip {
+  border-style: dashed;
+}
+/* Search-panel input (Jira / GitHub issue pickers). */
+.picker-input {
+  width: 100%;
+  box-sizing: border-box;
+  margin-bottom: 6px;
 }
 /* RHS: the message box doubles as the multi-line changelog — taller and
    monospace so changelog lines line up. */
@@ -1226,7 +1351,7 @@ body.resizing-col * {
 .ctx-menu {
   position: fixed;
   z-index: 100;
-  min-width: 170px;
+  min-width: 220px;
   background: var(--color-surface-raised);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
@@ -1241,9 +1366,12 @@ body.resizing-col * {
   background: transparent;
   color: var(--color-text-primary);
   font-size: 13px;
-  padding: 7px 8px;
+  padding: 7px 12px;
   border-radius: 6px;
   cursor: pointer;
+  /* One label per line — wrapping used to stretch the menu into one long
+     vertical strip. */
+  white-space: nowrap;
   transition: background 0.12s ease;
 }
 .ctx-menu-item:hover {
@@ -1458,7 +1586,14 @@ body.resizing-col * {
   font-weight: 500;
   color: var(--color-accent-hover);
   width: 14px;
-  text-align: center;
+  height: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+.file-badge svg {
+  display: block;
 }
 /* Merge-conflict rows: red badge + faint red row tint. */
 .file-badge.conflict {
@@ -2179,6 +2314,11 @@ body.resizing-col * {
   flex-direction: column;
   gap: 8px;
 }
+/* Settings holds several sections — the standard 460px would make it one
+   tall narrow strip, so it gets a wider frame. */
+.modal-wide {
+  width: 720px;
+}
 .modal-title {
   font-size: 15px;
   font-weight: 500;
@@ -2222,6 +2362,25 @@ body.resizing-col * {
 .clone-dest code {
   color: var(--color-text-secondary);
   font-family: var(--font-mono);
+}
+/* Mass clone: multi-line URL input (one repo per line). */
+.clone-urlarea {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  resize: vertical;
+  min-height: 72px;
+}
+.clone-hint {
+  font-size: 11px;
+  color: var(--color-text-tertiary);
+  margin-top: 4px;
+}
+/* Live progress / summary line while a mass clone runs. */
+.clone-status {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  margin-top: 2px;
 }
 
 /* ---------- Clone dialog ---------- */
@@ -2379,6 +2538,24 @@ body.resizing-col * {
   flex: 1;
   min-width: 0;
   color: var(--color-text-secondary);
+}
+.selection-pull {
+  flex: none;
+  border: 0.5px solid var(--color-accent);
+  background: var(--color-accent);
+  color: #fff;
+  font-size: 11px;
+  padding: 3px 10px;
+  border-radius: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.selection-pull:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+.selection-pull:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 .selection-clear {
   border: none;
@@ -2562,8 +2739,27 @@ body.resizing-col * {
 .modal-actions {
   display: flex;
   justify-content: flex-end;
+  align-items: flex-start; /* buttons align with the first line of the footnote */
   gap: 8px;
   margin-top: 12px;
+}
+/* Optional footnote in the footer row (Settings). flex:1 makes it take
+   exactly the space between the buttons, so its text wraps inside that
+   window instead of ever reaching the buttons. */
+.modal-footnote {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  line-height: 1.5;
+  text-align: left;
+}
+/* Settings footer: a grid so the footnote starts exactly under the tab
+   content column (settings nav 130px + 16px gap, minus this row's 8px
+   column gap) — left edges line up vertically. */
+.settings-actions {
+  display: grid;
+  grid-template-columns: 138px 1fr auto;
 }
 
 /* ---------- Settings ---------- */
@@ -2621,6 +2817,100 @@ body.resizing-col * {
   color: var(--color-text-secondary);
   font-size: 12px;
 }
+/* ---------- Settings: tab layout (nav + content) ----------
+   min-height keeps the box the same size on every tab (tallest tab =
+   Appearance) instead of shrinking to each tab's content. The content
+   column is the scroll area (see .settings-content), so a tall tab never
+   spills out of the clamped layout height onto the footer row. */
+.settings-layout {
+  display: flex;
+  gap: 16px;
+  min-height: 480px;
+}
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 130px;
+  flex-shrink: 0;
+}
+.settings-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  border: none;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  padding: 7px 10px;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.settings-nav-item svg {
+  flex-shrink: 0;
+}
+.settings-nav-item:hover {
+  background: var(--color-border);
+  color: var(--color-text-primary);
+}
+.settings-nav-item.active {
+  background: rgba(255, 69, 0, 0.14);
+  color: var(--color-text-primary);
+  font-weight: 500;
+}
+.settings-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  /* Tall tabs (Integrations) scroll here; the footer row below always
+     stays fully visible instead of the content painting over it. */
+  overflow-y: auto;
+}
+/* Sub-heading inside a tab (Theme / Formatting / Updates). */
+.settings-sub-title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+  margin-top: 4px;
+  flex-shrink: 0;
+}
+.settings-sub-title:first-child {
+  margin-top: 0;
+}
+/* ---------- Formatting (date / time / number) ---------- */
+.format-row {
+  display: flex;
+  gap: 14px;
+}
+.format-field {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.field-select {
+  width: 100%;
+  box-sizing: border-box;
+  background: var(--color-base);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  color: var(--color-text-primary);
+  font-size: 13px;
+  font-family: var(--font-sans);
+  padding: 7px 8px;
+  cursor: pointer;
+  transition: border-color 0.12s ease;
+}
+.field-select:hover {
+  border-color: var(--color-border-secondary, var(--color-accent));
+}
 .ai-row {
   display: flex;
   flex-direction: column;
@@ -2633,6 +2923,24 @@ body.resizing-col * {
 }
 .ai-key-row .text-input {
   flex: 1;
+}
+/* Updates section: current version + check result. */
+.update-version {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  align-self: center;
+  color: var(--color-text-secondary);
+  padding: 0 4px;
+}
+.update-result {
+  margin-top: 2px;
+}
+.settings-link {
+  color: var(--color-accent);
+  text-decoration: none;
+}
+.settings-link:hover {
+  text-decoration: underline;
 }
 .ai-key-state {
   margin-left: 8px;

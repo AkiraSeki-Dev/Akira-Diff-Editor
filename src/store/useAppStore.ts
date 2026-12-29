@@ -6,8 +6,18 @@ import type {
   MergeStatus,
 } from "../lib/git";
 import { git } from "../lib/git";
+import {
+  loadFolderMarks,
+  setFolderMark,
+  type FolderMark,
+  type FolderMarkMap,
+} from "../lib/folderMarks";
 import { setHideToTray } from "../lib/app";
 import { checkForUpdate, installPending, type UpdateInfo } from "../lib/updater";
+import {
+  DEFAULT_FORMATTING,
+  type FormattingPrefs,
+} from "../lib/format";
 
 /**
  * A repository entry in the sidebar.
@@ -29,6 +39,13 @@ export interface Repo {
   displayName?: string;
   /** Sidebar group ("folder") the repo is filed under, if any. */
   category?: string;
+}
+
+/** One entry of the mass-pull queue shown on the home view. */
+export interface PullQueueItem {
+  id: string;
+  name: string;
+  status: "queued" | "pulling" | "done" | "conflicts" | "failed";
 }
 
 /**
@@ -81,7 +98,11 @@ const LS_ACTIVE_ACCOUNT = "akira:activeAccount";
 const LS_THEME = "akira:theme";
 const LS_HIDE_TO_TRAY = "akira:hideToTray";
 const LS_AI_BASE_URL = "akira:aiBaseUrl";
+const LS_EXT_AI_PROVIDER = "akira:extAiProvider";
+const LS_EXT_AI_BASE_URL = "akira:extAiBaseUrl";
+const LS_EXT_AI_MODEL = "akira:extAiModel";
 const LS_UPDATE_SNOOZED = "akira:updateSnoozed";
+const LS_FORMATTING = "akira:formatting";
 
 function loadJson<T>(key: string, fallback: T): T {
   try {
@@ -113,6 +134,8 @@ interface AppState {
   merge: MergeStatus | null;
   /** Bumped on every repo selection so the view re-fetches status. */
   refreshNonce: number;
+  /** Mass-pull queue, rendered on the home view while pulls run. */
+  pullQueue: PullQueueItem[];
   selectedFile: string | null;
   /** File with unsaved editor changes (null when everything is saved). */
   dirtyFile: string | null;
@@ -170,12 +193,28 @@ interface AppState {
   accounts: Account[];
   activeAccountId: string | null;
   theme: Theme | null;
+  /** Date / time / number display formats (Settings → Appearance). */
+  formatting: FormattingPrefs;
+  setFormatting: (p: FormattingPrefs) => void;
   /** Closing the window (X / Alt-F4) hides to the tray instead of exiting. */
   hideToTray: boolean;
   /** ai.bistudio.com OpenAI-compatible base URL for message generation. */
   aiBaseUrl: string;
+  /** External (non-Bohemia) AI provider preset id (openai/anthropic/…). */
+  extAiProvider: string;
+  /** External (non-Bohemia) AI base URL — any OpenAI-compatible endpoint. */
+  extAiBaseUrl: string;
+  /** External AI model name (e.g. gpt-4o-mini, gpt-4o, llama3.1). */
+  extAiModel: string;
+  /**
+   * Bohemia / RHS marks on sidebar folders (path → mark). Owns the marks
+   * so the commit panel re-renders when a mark changes on the open repo.
+   */
+  folderMarks: FolderMarkMap;
+  setMark: (folder: string, mark: FolderMark | null) => void;
   settingsOpen: boolean;
-  settingsTab: "account" | "theme";
+  /** Which settings tab to show ("theme" is the legacy target → Appearance). */
+  settingsTab: "account" | "appearance" | "integrations" | "advanced";
 
   signIn: (account: Account) => void;
   switchAccount: (id: string) => void;
@@ -183,11 +222,19 @@ interface AppState {
   setTheme: (t: Theme | null) => void;
   setHideToTrayPref: (hide: boolean) => void;
   setAiBaseUrl: (url: string) => void;
-  openSettings: (tab: "account" | "theme") => void;
+  setExtAiProvider: (id: string) => void;
+  setExtAiBaseUrl: (url: string) => void;
+  setExtAiModel: (model: string) => void;
+  openSettings: (
+    tab: "account" | "appearance" | "integrations" | "advanced"
+  ) => void;
   closeSettings: () => void;
 
   initRepos: () => Promise<void>;
   selectRepo: (id: string | null) => void;
+  /** Re-fetch the open repo's status without switching repos (mass pull). */
+  bumpRefresh: () => void;
+  setPullQueue: (q: PullQueueItem[]) => void;
   addRepo: (repo: Repo) => void;
   removeRepo: (id: string) => void;
   updateRepo: (
@@ -258,6 +305,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   dirtyRepos: {},
   merge: null,
   refreshNonce: 0,
+  pullQueue: [],
   selectedFile: null,
   dirtyFile: null,
   drafts: {},
@@ -281,8 +329,25 @@ export const useAppStore = create<AppState>((set, get) => ({
   accounts: loadJson<Account[]>(LS_ACCOUNTS, []),
   activeAccountId: loadJson<string | null>(LS_ACTIVE_ACCOUNT, null),
   theme: loadJson<Theme | null>(LS_THEME, null),
+  formatting: {
+    ...DEFAULT_FORMATTING,
+    ...loadJson<Partial<FormattingPrefs>>(LS_FORMATTING, {}),
+  },
+  setFormatting: (p) => {
+    localStorage.setItem(LS_FORMATTING, JSON.stringify(p));
+    set({ formatting: p });
+  },
   hideToTray: loadJson<boolean>(LS_HIDE_TO_TRAY, true),
   aiBaseUrl: loadJson<string>(LS_AI_BASE_URL, "https://ai.bistudio.com/api/v1"),
+  extAiProvider: loadJson<string>(LS_EXT_AI_PROVIDER, "openai"),
+  extAiBaseUrl: loadJson<string>(
+    LS_EXT_AI_BASE_URL,
+    "https://api.openai.com/v1"
+  ),
+  extAiModel: loadJson<string>(LS_EXT_AI_MODEL, "gpt-4o-mini"),
+  folderMarks: loadFolderMarks(),
+  setMark: (folder, mark) =>
+    set(() => ({ folderMarks: setFolderMark(folder, mark) })),
   settingsOpen: false,
   settingsTab: "account",
 
@@ -326,6 +391,18 @@ export const useAppStore = create<AppState>((set, get) => ({
     localStorage.setItem(LS_AI_BASE_URL, JSON.stringify(url));
     set({ aiBaseUrl: url });
   },
+  setExtAiProvider: (id) => {
+    localStorage.setItem(LS_EXT_AI_PROVIDER, JSON.stringify(id));
+    set({ extAiProvider: id });
+  },
+  setExtAiBaseUrl: (url) => {
+    localStorage.setItem(LS_EXT_AI_BASE_URL, JSON.stringify(url));
+    set({ extAiBaseUrl: url });
+  },
+  setExtAiModel: (model) => {
+    localStorage.setItem(LS_EXT_AI_MODEL, JSON.stringify(model));
+    set({ extAiModel: model });
+  },
   openSettings: (tab) => set({ settingsOpen: true, settingsTab: tab }),
   closeSettings: () => set({ settingsOpen: false }),
 
@@ -352,6 +429,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       historyFiles: null,
       historyFile: null,
     })),
+  bumpRefresh: () => set((s) => ({ refreshNonce: s.refreshNonce + 1 })),
+  setPullQueue: (q) => set({ pullQueue: q }),
   addRepo: (repo) =>
     set((s) => {
       if (s.repos.some((r) => r.id === repo.id)) return {};

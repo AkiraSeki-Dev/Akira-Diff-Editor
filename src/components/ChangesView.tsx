@@ -5,7 +5,7 @@ import { git } from "../lib/git";
 import type { ChangedFile } from "../lib/git";
 import { svn } from "../lib/svn";
 import { isBohemiaFolder, isRhsFolder } from "../lib/folderMarks";
-import { ai, ticketUrl, ticketUrls } from "../lib/ai";
+import { ai, extAiProvider, ticketUrl } from "../lib/ai";
 import { jira, ticketKey, ticketKeys } from "../lib/jira";
 import type { JiraIssue, JiraLinkedItem, JiraSearchResult } from "../lib/jira";
 import {
@@ -26,12 +26,17 @@ const RHS_KINDS = [
   { sym: "^", label: "Improved" },
   { sym: "@", label: "Fixed" },
 ] as const;
-type RhsSym = (typeof RHS_KINDS)[number]["sym"];
 
 // The RHS open-issues list belongs to RHSMODS/statusquo, not the local
 // checkout — cache it once per session so repo switches don't re-hit the
 // GitHub API (unauthenticated rate limit is 60/h).
 let ghIssuesCache: GhIssue[] | null = null;
+
+// RHS vehicle names are full of dashes (T-14, BMP-1, 6B45) — strip
+// non-alphanumerics from both sides so "T14" finds "T-14" and vice versa.
+const normTitle = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+const titleMatch = (title: string, q: string) =>
+  normTitle(title).includes(normTitle(q));
 
 interface Props {
   repo: RepoT;
@@ -118,7 +123,9 @@ export default function ChangesView({ repo, onRefresh }: Props) {
       several — multiple prefabs → multiple tickets). Shown next to the
       input and fed to the LLM as context for Generate. */
   const [ticketIssues, setTicketIssues] = useState<JiraIssue[]>([]);
-  const [ticketIssueErr, setTicketIssueErr] = useState<string | null>(null);
+  // Error text is no longer displayed (no free-text ticket field) — the
+  // setter stays so the lookup effect can record failures.
+  const [, setTicketIssueErr] = useState<string | null>(null);
   /** Type-ahead hits while the ticket field isn't a full key yet. */
   const [ticketSearch, setTicketSearch] = useState<JiraSearchResult[] | null>(
     null
@@ -150,6 +157,15 @@ export default function ChangesView({ repo, onRefresh }: Props) {
   const [ghExtra, setGhExtra] = useState<GhIssue[] | null>(null);
   // RHS: cursor insertion for the changelog-symbol chips.
   const summaryRef = useRef<HTMLTextAreaElement>(null);
+  // RHS: textarea cursor position — drives the issue type-ahead.
+  const [taSel, setTaSel] = useState(0);
+  // Bohemia: the "Jira tickets" chip's search panel.
+  const [jiraPickerOpen, setJiraPickerOpen] = useState(false);
+  const [jiraPickerQ, setJiraPickerQ] = useState("");
+  const [jiraPickerRes, setJiraPickerRes] = useState<JiraSearchResult[] | null>(null);
+  // RHS: the "fixes #" chip's issue search panel.
+  const [ghPickerOpen, setGhPickerOpen] = useState(false);
+  const [ghPickerQ, setGhPickerQ] = useState("");
   const [filter, setFilter] = useState("");
   const [ctxMenu, setCtxMenu] = useState<{
     x: number;
@@ -167,27 +183,42 @@ export default function ChangesView({ repo, onRefresh }: Props) {
   // Files the user unticked (excluded from the commit). Empty = all in.
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
 
-  // Fresh repo → no stale selection / checkboxes.
+  // Fresh repo → no stale selection / checkboxes, and no stale ticket
+  // integration (a Bohemia repo's selected Jira tickets / open picker
+  // must not leak into the next repo's commit).
   useEffect(() => {
     setSel(new Set());
     setAnchor(null);
     setExcluded(new Set());
+    setTicket("");
+    setTicketIssues([]);
+    setTicketLinked(null);
+    setJiraPickerOpen(false);
+    setJiraPickerQ("");
+    setGhPickerOpen(false);
+    setGhPickerQ("");
   }, [repo.path]);
 
+  // Folder marks from the store — re-renders when a Bohemia/RHS mark is
+  // set in the sidebar, so the panel switches flavour immediately.
+  const folderMarks = useAppStore((s) => s.folderMarks);
   const isSvn = repo.kind === "svn";
   // Bohemia SVN: commits normally go through the Engine; the only in-app
   // path is a Force commit, which tags the message [Forced] to bypass the
   // engine requirement.
-  const isBohemiaSvn = isSvn && isBohemiaFolder(repo.category);
+  const isBohemiaSvn = isSvn && isBohemiaFolder(repo.category, folderMarks);
   // RHS-marked content: GitHub issues (RHSMODS/statusquo) replace Jira in
   // the ticket field, and the message follows the RHS changelog syntax
   // (+ Added / - Removed / ^ Improved / @ Fixed per line).
-  const isRhs = isRhsFolder(repo.category);
+  const isRhs = isRhsFolder(repo.category, folderMarks);
+  // Jira (chip, picker, ticket chips, URL append) is a Bohemia thing —
+  // unmarked git repos get a plain summary, no ticket integration.
+  const isBohemia = isBohemiaFolder(repo.category, folderMarks);
 
   // Is a Jira Cloud email + token stored? (webview sees only the flag.)
-  // RHS repos use GitHub issues instead — skip the lookup there.
+  // Only Bohemia-marked repos use Jira — skip the lookup elsewhere.
   useEffect(() => {
-    if (isRhs) return;
+    if (!isBohemia) return;
     let live = true;
     jira
       .credStatus()
@@ -196,7 +227,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
     return () => {
       live = false;
     };
-  }, [isRhs]);
+  }, [isBohemia]);
 
   // De-bounced Jira lookup as the ticket keys are typed — validates them
   // and grabs the summaries/descriptions so Generate can ground the
@@ -208,7 +239,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
     const keys = ticketKeys(ticket);
     setTicketIssues([]);
     setTicketIssueErr(null);
-    if (isRhs || keys.length === 0 || !jiraCreds) return;
+    if (!isBohemia || keys.length === 0 || !jiraCreds) return;
     const id = ++ticketReq.current;
     const t = setTimeout(() => {
       void Promise.allSettled(
@@ -232,7 +263,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
       });
     }, 450);
     return () => clearTimeout(t);
-  }, [ticket, jiraCreds, isRhs]);
+  }, [ticket, jiraCreds, isBohemia]);
 
   // While the field holds a partial (not yet a full key), search Jira by
   // summary so the ticket can be found without knowing its key.
@@ -242,7 +273,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
     // Type-ahead only for a single, not-yet-a-key token — with several
     // tickets in the field there's nothing to disambiguate.
     if (
-      isRhs ||
+      !isBohemia ||
       !jiraCreds ||
       v.length < 2 ||
       v.split(/[\s,]+/).filter(Boolean).length !== 1 ||
@@ -264,7 +295,34 @@ export default function ChangesView({ repo, onRefresh }: Props) {
         });
     }, 350);
     return () => clearTimeout(t);
-  }, [ticket, jiraCreds, isRhs]);
+  }, [ticket, jiraCreds, isBohemia]);
+
+  // "Jira tickets" chip panel: debounced search over the panel's own
+  // query (the commit ticket field itself only ever holds keys).
+  const jiraPickerReq = useRef(0);
+  useEffect(() => {
+    if (!jiraPickerOpen) {
+      setJiraPickerRes(null);
+      return;
+    }
+    const q = jiraPickerQ.trim();
+    if (!jiraCreds || q.length < 2) {
+      setJiraPickerRes(null);
+      return;
+    }
+    const id = ++jiraPickerReq.current;
+    const t = setTimeout(() => {
+      jira
+        .search(q)
+        .then((res) => {
+          if (jiraPickerReq.current === id) setJiraPickerRes(res);
+        })
+        .catch(() => {
+          if (jiraPickerReq.current === id) setJiraPickerRes(null);
+        });
+    }, 350);
+    return () => clearTimeout(t);
+  }, [jiraPickerOpen, jiraPickerQ, jiraCreds]);
 
   // Once a ticket resolves, pull its linked work items — the sub-assets
   // (Config phases, Audio, Art…) and bugs it's tied to, like Jira's
@@ -417,6 +475,65 @@ export default function ChangesView({ repo, onRefresh }: Props) {
     return out;
   }, [isRhs, ghInlineRefs, ghIssues, ghExtra]);
 
+  // Type-ahead: the ref being typed right at the cursor — a `#` with an
+  // optional partial number or title fragment after it.
+  const ghQuery = useMemo(() => {
+    if (!isRhs) return null;
+    const m = summary.slice(0, taSel).match(/#([0-9a-zA-Z]*)$/);
+    return m ? m[1] : null;
+  }, [isRhs, summary, taSel]);
+
+  const ghHits = useMemo(() => {
+    if (ghQuery === null || !ghIssues) return null;
+    const q = ghQuery;
+    if (q === "") return ghIssues.slice(0, 8);
+    if (/^\d+$/.test(q)) {
+      const exact = ghIssues.filter((i) => i.number === parseInt(q, 10));
+      if (exact.length > 0) return exact;
+      return ghIssues
+        .filter((i) => String(i.number).startsWith(q))
+        .slice(0, 8);
+    }
+    return ghIssues
+      .filter((i) => titleMatch(i.title, q))
+      .slice(0, 8);
+  }, [ghQuery, ghIssues]);
+
+  // "fixes #" picker panel: same matching, over the panel's own query.
+  const ghPickerHits = useMemo(() => {
+    if (!ghPickerOpen || !ghIssues) return null;
+    const q = ghPickerQ.trim();
+    if (q === "") return ghIssues.slice(0, 10);
+    if (/^\d+$/.test(q)) {
+      const exact = ghIssues.filter((i) => i.number === parseInt(q, 10));
+      if (exact.length > 0) return exact;
+      return ghIssues
+        .filter((i) => String(i.number).startsWith(q))
+        .slice(0, 10);
+    }
+    return ghIssues
+      .filter((i) => titleMatch(i.title, q))
+      .slice(0, 10);
+  }, [ghPickerOpen, ghPickerQ, ghIssues]);
+
+  // Replace the partial ref at the cursor with the picked issue number.
+  const pickGhIssue = (n: number) => {
+    const m = summary.slice(0, taSel).match(/#([0-9a-zA-Z]*)$/);
+    if (!m) return;
+    const hashIdx = taSel - m[1].length - 1;
+    setSummary(
+      summary.slice(0, hashIdx) + `#${n}` + summary.slice(taSel)
+    );
+    requestAnimationFrame(() => {
+      const ta = summaryRef.current;
+      if (!ta) return;
+      ta.focus();
+      const p = hashIdx + 1 + String(n).length;
+      ta.setSelectionRange(p, p);
+      setTaSel(p);
+    });
+  };
+
   // Close the row context menu on any click / Escape / window blur.
   useEffect(() => {
     if (!ctxMenu) return;
@@ -489,32 +606,57 @@ export default function ChangesView({ repo, onRefresh }: Props) {
   // Several files: the field is free for the user to write.
   const singleFile = checkedFiles.length === 1 ? checkedFiles[0] : null;
   // RHS: no auto-text — the big box is freeform changelog text and the
-  // symbol chips type the symbol in.
+  // symbol chips type the symbol in. SVN: no prefill at all — the box is
+  // the commit log the user writes from scratch.
   const autoText =
-    !isRhs && singleFile
+    !isRhs && !isSvn && singleFile
       ? `${verbFor(singleFile)} ${baseName(singleFile.path)}`
       : null;
 
   // RHS symbol chip: insert "sym " at the textarea's cursor (the selection
   // survives the button taking focus) and refocus past it, so the user
   // types the asset right after. Unfocused box → insert at the start.
-  const insertRhsSym = (sym: RhsSym) => {
+  // Types the full "symbol word" — "+ Added ", "@ Fixed " … — at the
+  // cursor, so the user types the asset right after.
+  const insertRhsSym = (k: (typeof RHS_KINDS)[number]) => {
     const ta = summaryRef.current;
     setSummaryTouched(true);
+    const text = `${k.sym} ${k.label} `;
     const start = ta?.selectionStart ?? 0;
     const end = ta?.selectionEnd ?? start;
-    setSummary((s) => s.slice(0, start) + `${sym} ` + s.slice(end));
+    setSummary((s) => s.slice(0, start) + text + s.slice(end));
     requestAnimationFrame(() => {
       if (!ta) return;
       ta.focus();
-      const p = start + sym.length + 1;
+      const p = start + text.length;
       ta.setSelectionRange(p, p);
+      setTaSel(p);
     });
   };
-  // The chip reflecting the first line's leading symbol (display only).
-  const rhsKindEff: RhsSym | null = /^[+-^@]/.test(summary.trimStart())
-    ? (summary.trimStart()[0] as RhsSym)
-    : null;
+  // RHS "fixes" picker: drop the chosen issue in at the cursor —
+  // replaces a partial ref ("; fixes #1…") or appends "; fixes #N".
+  const pickGhFromPicker = (n: number) => {
+    const ta = summaryRef.current;
+    setSummaryTouched(true);
+    const start = ta?.selectionStart ?? summary.length;
+    const before = summary.slice(0, start);
+    const m = before.match(/#([0-9a-zA-Z]*)$/);
+    const idx = m?.index ?? 0;
+    const inserted = `; fixes #${n}`;
+    const next = m
+      ? before.slice(0, idx) + `#${n}` + summary.slice(start)
+      : before + inserted + summary.slice(start);
+    setSummary(next);
+    setGhPickerOpen(false);
+    setGhPickerQ("");
+    requestAnimationFrame(() => {
+      if (!ta) return;
+      ta.focus();
+      const p = m ? idx + 1 + String(n).length : start + inserted.length;
+      ta.setSelectionRange(p, p);
+      setTaSel(p);
+    });
+  };
   // Hover tooltip above the darkened commit button (GitHub style).
   const commitTip =
     checkedCount === 0
@@ -655,10 +797,9 @@ export default function ChangesView({ repo, onRefresh }: Props) {
    */
   const assembleMessage = () => {
     if (isRhs) return normalizeIssueRefs(summary.trim());
-    let line = summary.trim();
-    for (const u of ticketUrls(ticket)) {
-      if (!line.includes(u)) line += ` ${u}`;
-    }
+    // The box text IS the message — Jira links are pasted into it when a
+    // ticket is picked, so nothing is appended here.
+    const line = summary.trim();
     const desc = description.trim();
     if (isSvn || !desc) return line;
     return `${line}\n\n${desc}`;
@@ -776,16 +917,25 @@ export default function ChangesView({ repo, onRefresh }: Props) {
     }
   };
 
-  // LLM commit-message generation (ai.bistudio.com / qwen-coder).
-  // Fills summary + description for review — never commits anything.
+  // LLM commit-message generation. Bohemia repos use the internal
+  // ai.bistudio.com provider; everything else (RHS, unmarked) uses the
+  // user's external OpenAI-compatible provider. Fills summary +
+  // description for review — never commits anything.
   const generate = async () => {
     if (checkedCount === 0) return;
     setGenerating(true);
     setBusy("Generating message…");
     try {
-      const hasKey = await ai.keyStatus();
+      const provider: "bi" | "external" = isBohemia ? "bi" : "external";
+      const s = useAppStore.getState();
+      const hasKey =
+        provider === "bi" ? await ai.keyStatus() : await ai.extKeyStatus();
       if (!hasKey) {
-        showToast("Add your ai.bistudio.com API key in Settings → AI");
+        showToast(
+          provider === "bi"
+            ? "Add your ai.bistudio.com API key in Settings → Integrations"
+            : "Add an external AI key in Settings → Integrations"
+        );
         return;
       }
       const files = await ai.diffFiles(
@@ -794,17 +944,23 @@ export default function ChangesView({ repo, onRefresh }: Props) {
         checkedFiles.map((f) => f.path)
       );
       const rhsRefs = inlineIssueRefs(summary);
+      // Bohemia: the AI writes from the diff only — tickets stay out of
+      // the generated text and are appended to the end of the line at
+      // commit time (several allowed). RHS: refs + fetched issue titles
+      // shape the changelog wording. Unmarked: generic prompt.
+      // The external provider preset decides the request shape and the
+      // endpoint the diff goes to; BI is always the OpenAI-compatible one.
+      const extProv = extAiProvider(s.extAiProvider);
       const text = await ai.generate(
-        useAppStore.getState().aiBaseUrl,
+        provider,
+        provider === "bi" ? "openai" : extProv.api,
+        provider === "bi" ? s.aiBaseUrl : s.extAiBaseUrl,
+        provider === "bi" ? "" : s.extAiModel,
         isRhs,
-        isRhs ? rhsRefs.join(" ") : ticketUrls(ticket).join(" "),
+        !isBohemia && !isRhs,
+        isRhs ? rhsRefs.join(" ") : "",
         files,
-        isRhs
-          ? ghResolved.map((i) => `#${i.number}: ${i.title}`).join("\n")
-          : // Every ticket's title, keyed — the LLM grounds the message in
-            // all of them, not just the first.
-            ticketIssues.map((i) => `${i.key}: ${i.summary}`).join("\n"),
-        isRhs ? "" : ticketIssues[0]?.description ?? ""
+        isRhs ? ghResolved.map((i) => `#${i.number}: ${i.title}`).join("\n") : ""
       );
       if (isRhs) {
         // The RHS output is already changelog-shaped (symbol-led lines,
@@ -832,37 +988,30 @@ export default function ChangesView({ repo, onRefresh }: Props) {
     }
   };
 
-  // Add a ticket to the field (search hits and linked rows) — the field
-  // holds several, space-separated, for multi-prefab commits.
-  const addTicket = (key: string) =>
+  // Add a ticket: the key goes into the ticket field (drives the linked
+  // work items panel) and the browse URL is pasted into the message box
+  // itself — the link is part of the message, no separate chip row.
+  const addTicket = (key: string) => {
+    const url = ticketUrl(key);
     setTicket((t) => {
       const v = t.trim();
       if (ticketKeys(v).includes(key)) return t;
       return v ? `${v.replace(/[\s,]+$/, "")} ${key}` : key;
     });
-
-  // Drop one ticket from the field (chip ×) — matches on the resolved
-  // URL so a bare key removes its URL form and vice versa.
-  const removeTicket = (url: string) =>
-    setTicket((t) =>
-      t
-        .split(/[\s,]+/)
-        .filter((tok) => (tok ? ticketUrl(tok) !== url : true))
-        .join(" ")
-        .trim()
-    );
+    setSummary((s) => {
+      if (s.includes(url)) return s;
+      return s ? `${s.replace(/\s+$/, "")} ${url}` : url;
+    });
+    // The box content changed on the user's behalf — if it was still
+    // locked to the AI auto-text, the paste must count as a touch.
+    setSummaryTouched(true);
+  };
 
   // Copy the final message (exactly what the commit will carry) — for
   // pasting into the engine to validate (Bohemia) or the SVN client (RHS).
   const copyMessage = async () => {
-    const line = isRhs
-      ? assembleMessage()
-      : (() => {
-          let l = summary.trim();
-          for (const u of ticketUrls(ticket))
-            if (l && !l.includes(u)) l += ` ${u}`;
-          return l;
-        })();
+    // Same string the commit will carry — one code path.
+    const line = assembleMessage().trim();
     if (!line) return;
     try {
       await navigator.clipboard.writeText(line);
@@ -984,28 +1133,47 @@ export default function ChangesView({ repo, onRefresh }: Props) {
         </div>
       ) : (
         <div className="commit-panel">
-          {/* RHS: click a symbol to type it into the box at the cursor. */}
-          {isRhs && (
+          {/* Chip row: RHS types the changelog symbols; Bohemia opens the
+              Jira ticket search; unmarked repos get no chips. */}
+          {isRhs ? (
             <div className="rhs-kind-row">
               {RHS_KINDS.map((k) => (
                 <button
                   key={k.sym}
                   type="button"
-                  className={
-                    "rhs-kind-chip" + (rhsKindEff === k.sym ? " active" : "")
-                  }
-                  title={`Type "${k.sym} " into the box (${k.label}) — lines with a symbol go to the public changelog`}
-                  onClick={() => insertRhsSym(k.sym)}
+                  className="rhs-kind-chip"
+                  title={`Type "${k.sym} ${k.label} " into the box — lines with a symbol go to the public changelog`}
+                  onClick={() => insertRhsSym(k)}
                 >
                   <span className="rhs-kind-sym">{k.sym}</span> {k.label}
                 </button>
               ))}
+              <button
+                type="button"
+                className="rhs-kind-chip rhs-fixes-chip"
+                title="Search GitHub issues — picks one and types “; fixes #N” at the cursor"
+                onClick={() => setGhPickerOpen((o) => !o)}
+              >
+                <span className="rhs-kind-sym">fixes</span> #
+              </button>
             </div>
-          )}
-          {/* The message box. Non-RHS: the one-line summary (Enter commits).
-              RHS: a big freeform changelog — chips type the symbol, issue
-              refs typed inline at the end (#1113 / fixes #1113); Enter is a
-              newline, Ctrl+Enter commits. */}
+          ) : isBohemia ? (
+            <div className="rhs-kind-row">
+              <button
+                type="button"
+                className="rhs-kind-chip rhs-fixes-chip"
+                title="Search Jira tickets — selected tickets are appended to the end of the line at commit"
+                onClick={() => setJiraPickerOpen((o) => !o)}
+              >
+                <span className="rhs-kind-sym">jira</span> tickets
+              </button>
+            </div>
+          ) : null}
+          {/* The message box. No keyboard commit shortcuts anywhere —
+              Enter/Shift+Enter are just newlines, committing is a button
+              click, so a stray keystroke can never commit. RHS: a big
+              freeform changelog — chips type the symbol, issue refs typed
+              inline at the end (#1113 / fixes #1113). */}
           <textarea
             className={isRhs ? "commit-summary commit-summary-rhs" : "commit-summary"}
             rows={isRhs ? 6 : 3}
@@ -1014,27 +1182,157 @@ export default function ChangesView({ repo, onRefresh }: Props) {
             onChange={(e) => {
               setSummary(e.target.value);
               setSummaryTouched(true);
+              setTaSel(e.target.selectionEnd ?? 0);
             }}
-            onKeyDown={(e) => {
-              if (isRhs) {
-                if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-                  e.preventDefault();
-                  commitOrConfirm();
-                }
-                return;
-              }
-              if (e.key === "Enter") {
-                e.preventDefault();
-                commitOrConfirm();
-              }
-            }}
-            disabled={autoText !== null && !summaryTouched}
+            onSelect={(e) =>
+              setTaSel(e.currentTarget.selectionEnd ?? 0)
+            }
+            disabled={
+              // SVN's single line IS the commit log — always editable;
+              // git locks to the auto text until the user touches it.
+              autoText !== null && !summaryTouched && !isSvn
+            }
             placeholder={
               isRhs
                 ? "Changelog — click a symbol, type the asset; end the line with #N or fixes #N"
                 : "Summary (required)"
             }
           />
+          {/* Bohemia: Jira ticket search panel (from the chip). */}
+          {isBohemia && jiraPickerOpen && (
+            <div className="linked-box">
+              <input
+                className="commit-ticket picker-input"
+                autoFocus
+                value={jiraPickerQ}
+                onChange={(e) => setJiraPickerQ(e.target.value)}
+                onKeyDown={(e) => {
+                  const k = ticketKey(jiraPickerQ);
+                  if (e.key === "Enter" && k) {
+                    addTicket(k);
+                    setJiraPickerOpen(false);
+                    setJiraPickerQ("");
+                  }
+                }}
+                spellCheck={false}
+                placeholder="Search tickets (key or title)…"
+              />
+              {!jiraCreds ? (
+                <div className="linked-hint">
+                  Add Jira Cloud creds in Settings → AI to search
+                </div>
+              ) : (
+                <>
+                  {jiraPickerQ.trim().length < 2 ? (
+                    <div className="linked-hint">
+                      type at least 2 characters…
+                    </div>
+                  ) : (
+                  <div className="linked-list">
+                    {ticketKey(jiraPickerQ) !== "" && (
+                      <div
+                        className="linked-row"
+                        title="Use this ticket key"
+                        onClick={() => {
+                          addTicket(ticketKey(jiraPickerQ));
+                          setJiraPickerOpen(false);
+                          setJiraPickerQ("");
+                        }}
+                      >
+                        <span className="linked-key">{ticketKey(jiraPickerQ)}</span>
+                        <span className="linked-sum">use key</span>
+                      </div>
+                    )}
+                    {jiraPickerRes === null ? (
+                      <div className="linked-hint">searching…</div>
+                    ) : jiraPickerRes.length === 0 ? (
+                      <div className="linked-hint">no tickets found</div>
+                    ) : (
+                      jiraPickerRes.map((r) => (
+                        <div
+                          key={r.key}
+                          className="linked-row"
+                          title="Add this ticket to the commit"
+                          onClick={() => {
+                            addTicket(r.key);
+                            setJiraPickerOpen(false);
+                            setJiraPickerQ("");
+                          }}
+                        >
+                          <span className="linked-key">{r.key}</span>
+                          <span className="linked-sum">{r.summary}</span>
+                          <span className="linked-status">{r.status}</span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+          {/* RHS: GitHub issue search panel (from the fixes chip). */}
+          {isRhs && ghPickerOpen && (
+            <div className="linked-box">
+              <input
+                className="commit-ticket picker-input"
+                autoFocus
+                value={ghPickerQ}
+                onChange={(e) => setGhPickerQ(e.target.value)}
+                spellCheck={false}
+                placeholder="Search issues (number or title)…"
+              />
+              {ghIssues === null ? (
+                <div className="linked-hint">
+                  {ghErr ? ghErr : "loading issues…"}
+                </div>
+              ) : (
+                <div className="linked-list">
+                  {(ghPickerHits ?? []).length === 0 ? (
+                    <div className="linked-hint">no issues found</div>
+                  ) : (
+                    (ghPickerHits ?? []).map((i) => (
+                      <div
+                        key={i.number}
+                        className="linked-row"
+                        title="Type “; fixes #N” at the cursor"
+                        onClick={() => pickGhFromPicker(i.number)}
+                      >
+                        <span className="linked-key">#{i.number}</span>
+                        <span className="linked-sum">{i.title}</span>
+                        <span className="linked-status">{i.state}</span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+          {/* RHS: issue type-ahead — a # (or partial number / title) at
+              the cursor lists matching open issues; click fills the
+              number in. Hidden while the picker panel is open. */}
+          {isRhs && !ghPickerOpen && ghHits !== null && ghHits.length > 0 && (
+            <div className="linked-box">
+              <div className="linked-hint">
+                GitHub issues
+                {ghQuery ? ` · “${ghQuery}”` : " · open"} — click to use
+              </div>
+              <div className="linked-list">
+                {ghHits.map((i) => (
+                  <div
+                    key={i.number}
+                    className="linked-row"
+                    title="Use this issue number"
+                    onClick={() => pickGhIssue(i.number)}
+                  >
+                    <span className="linked-key">#{i.number}</span>
+                    <span className="linked-sum">{i.title}</span>
+                    <span className="linked-status">{i.state}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           {/* SVN's log message is the single line only — no body. RHS has
               no body either — its one box IS the multi-line changelog. */}
           {!isSvn && !isRhs && (
@@ -1045,67 +1343,6 @@ export default function ChangesView({ repo, onRefresh }: Props) {
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Description (optional)"
             />
-          )}
-          {/* RHS: issue refs are typed into the box itself — the Jira
-              ticket row doesn't apply. */}
-          {!isRhs && (
-          <div className="commit-ticket-row">
-            <input
-              className="commit-ticket"
-              value={ticket}
-              onChange={(e) => setTicket(e.target.value)}
-              spellCheck={false}
-              placeholder={
-                isRhs
-                  ? "GitHub issue (optional — number, #N or title)"
-                  : "JIRA tickets (optional, several ok)"
-              }
-              title={
-                isRhs
-                  ? "e.g. 123, #123 or an issues URL; several = space-separated — appended to the message as #123"
-                  : "e.g. A4-7343 or a full URL; several = space-separated — all appended to the message, Jira Cloud for plain ids"
-              }
-            />
-            {ticketIssues.length > 0 ? (
-              <span
-                className="commit-ticket-info ok"
-                title={ticketIssues
-                  .map((i) => `${i.key}: ${i.summary}`)
-                  .join("\n")}
-              >
-                {ticketIssues.length === 1
-                  ? ticketIssues[0].summary
-                  : `${ticketIssues[0].summary} · +${ticketIssues.length - 1} more`}
-              </span>
-            ) : ticketIssueErr ? (
-              <span className="commit-ticket-info err" title={ticketIssueErr}>
-                {ticketIssueErr}
-              </span>
-            ) : (
-              <span className="commit-ticket-info muted">
-                {jiraCreds
-                  ? "Jira Cloud"
-                  : "add Jira Cloud creds in Settings → AI to validate"}
-              </span>
-            )}
-          </div>
-          )}
-          {/* Jira multi-ticket chips — × removes from the message. */}
-          {!isRhs && ticketUrls(ticket).length > 1 && (
-            <div className="ticket-chips">
-              {ticketUrls(ticket).map((u) => (
-                <span key={u} className="ticket-chip" title={u}>
-                  {u.split("/").pop()}
-                  <button
-                    className="ticket-chip-x"
-                    title="Remove this ticket"
-                    onClick={() => removeTicket(u)}
-                  >
-                    ×
-                  </button>
-                </span>
-              ))}
-            </div>
           )}
           {/* RHS: the issue refs typed into the box — chips confirm which
               ones GitHub will see (tooltip: resolved title). */}
@@ -1538,8 +1775,52 @@ function FileRow({
       )}
       <span className="file-path">{file.path}</span>
       <span className={`file-badge${conflict ? " conflict" : ""}`}>
-        {badge}
+        {statusIcon(badge)}
       </span>
     </div>
   );
+}
+
+/**
+ * The status badge for a changed file (git and SVN alike): Modified =
+ * yellow square with a dot, Added/new (A, untracked ?) = green +,
+ * Deleted = red −, conflict = red C, anything else falls back to the
+ * raw letter.
+ */
+function statusIcon(badge: string) {
+  switch (badge) {
+    case "M":
+      return (
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-label="Modified">
+          <rect x="1" y="1" width="10" height="10" rx="2" fill="var(--color-warning)" />
+          <circle cx="6" cy="6" r="2.3" fill="var(--color-surface)" />
+        </svg>
+      );
+    case "A":
+    case "?":
+    case "U":
+      return (
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-label="Added">
+          <path
+            d="M6 2.5v7M2.5 6h7"
+            stroke="var(--color-success)"
+            strokeWidth="2"
+            strokeLinecap="round"
+          />
+        </svg>
+      );
+    case "D":
+      return (
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-label="Deleted">
+          <path
+            d="M2.5 6h7"
+            stroke="var(--color-danger)"
+            strokeWidth="2"
+            strokeLinecap="round"
+          />
+        </svg>
+      );
+    default:
+      return badge;
+  }
 }

@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import wordmark from "../assets/akira-logo.png";
 import {
@@ -10,11 +16,6 @@ import {
 import { git } from "../lib/git";
 import { svn } from "../lib/svn";
 import { startColResize } from "../lib/resize";
-import {
-  loadFolderMarks,
-  setFolderMark,
-  type FolderMarkMap,
-} from "../lib/folderMarks";
 import PromptDialog from "./PromptDialog";
 
 // Collapsed sidebar groups (localStorage, survives restarts).
@@ -44,12 +45,95 @@ function saveFolders(v: string[]): void {
   localStorage.setItem(LS_FOLDERS, JSON.stringify(v));
 }
 
+// ---- Privacy (lock icon) background check ------------------------------
+// Module-level so it survives effect re-runs (every completed check
+// updates `repos`, which would otherwise cancel and restart in-flight
+// checks). The pump drains all unknown repos, max 3 in flight, and
+// results persist on the repo so launches only check new ones.
+const privacyInFlight = new Set<string>();
+let privacyPumpRunning = false;
+
+async function checkPrivacy(r: Repo, token: string): Promise<void> {
+  if (privacyInFlight.has(r.id)) return;
+  privacyInFlight.add(r.id);
+  try {
+    let result: boolean | null = null;
+    try {
+      const url = await git.remoteUrl(r.path);
+      const m =
+        url.match(/^https?:\/\/github\.com\/([^/]+)\/([^/.]+)(?:\.git)?$/) ||
+        url.match(/^git@github\.com:([^/]+)\/([^/.]+)(?:\.git)?$/);
+      if (m) {
+        // GitHub secondary-limits request bursts: retry 403/429 once
+        // after a pause.
+        for (let attempt = 0; attempt < 2 && result === null; attempt++) {
+          try {
+            const res = await fetch(
+              `https://api.github.com/repos/${m[1]}/${m[2]}`,
+              {
+                headers: {
+                  Authorization: `token ${token}`,
+                  Accept: "application/vnd.github+json",
+                },
+              }
+            );
+            if (res.status === 404) {
+              result = true; // invisible to the token → private
+            } else if (res.status === 403 || res.status === 429) {
+              if (attempt === 0)
+                await new Promise((s) => setTimeout(s, 2000));
+            } else if (res.ok) {
+              const data = (await res.json()) as { private: boolean };
+              result = data.private;
+            }
+          } catch {
+            /* network blip — leave unknown */
+          }
+        }
+      }
+    } catch {
+      /* can't read the remote — leave unknown */
+    }
+    if (result !== null) {
+      // Write only if still unknown (repo may have been removed or
+      // already resolved meanwhile).
+      const cur = useAppStore.getState().repos.find((x) => x.id === r.id);
+      if (cur && cur.isPrivate === undefined)
+        useAppStore.getState().updateRepo(r.id, { isPrivate: result });
+    }
+  } finally {
+    privacyInFlight.delete(r.id);
+  }
+}
+
+async function privacyPump(token: string): Promise<void> {
+  if (privacyPumpRunning) return;
+  privacyPumpRunning = true;
+  try {
+    for (;;) {
+      // Re-read the store each pass — always the freshest unknown list.
+      const { repos } = useAppStore.getState();
+      const next = repos
+        .filter(
+          (r) =>
+            r.kind !== "svn" &&
+            r.isPrivate === undefined &&
+            !privacyInFlight.has(r.id)
+        )
+        .slice(0, 3);
+      if (next.length === 0) break;
+      await Promise.all(next.map((r) => checkPrivacy(r, token)));
+    }
+  } finally {
+    privacyPumpRunning = false;
+  }
+}
+
 export default function Sidebar() {
   const repos = useAppStore((s) => s.repos);
   const activeRepoId = useAppStore((s) => s.activeRepoId);
   const selectRepo = useAppStore((s) => s.selectRepo);
   const addRepo = useAppStore((s) => s.addRepo);
-  const openAliasDialog = useAppStore((s) => s.openAliasDialog);
   const setCloneDialogOpen = useAppStore((s) => s.setCloneDialogOpen);
   const sidebarWidth = useAppStore((s) => s.sidebarWidth);
   const setSidebarWidth = useAppStore((s) => s.setSidebarWidth);
@@ -58,6 +142,7 @@ export default function Sidebar() {
   const setRepoDirty = useAppStore((s) => s.setRepoDirty);
   const cloningName = useAppStore((s) => s.cloningName);
   const gitProgress = useAppStore((s) => s.gitProgress);
+  const pullQueue = useAppStore((s) => s.pullQueue);
   const clonePct =
     gitProgress?.phase === "clone"
       ? (() => {
@@ -75,8 +160,6 @@ export default function Sidebar() {
     loadCollapsed
   );
   const [namedFolders, setNamedFolders] = useState<string[]>(loadFolders);
-  // Repo waiting for a new-folder name (context menu → New folder…).
-  const [newFolderFor, setNewFolderFor] = useState<Repo | null>(null);
   // Folder path waiting for a new subfolder name.
   const [newSubFolderFor, setNewSubFolderFor] = useState<string | null>(
     null
@@ -91,10 +174,10 @@ export default function Sidebar() {
     y: number;
     name: string;
   } | null>(null);
-  // Bohemia / RHS marks per folder path.
-  const [folderMarks, setFolderMarks] = useState<FolderMarkMap>(
-    loadFolderMarks
-  );
+  // Bohemia / RHS marks per folder path — store-owned, so the commit
+  // panel (open on another repo) re-renders the instant a mark changes.
+  const folderMarks = useAppStore((s) => s.folderMarks);
+  const setMark = useAppStore((s) => s.setMark);
   const [renameFolder, setRenameFolder] = useState<string | null>(null);
   const [deleteFolder, setDeleteFolder] = useState<string | null>(null);
   // Repos in the folder the delete dialog targets (incl. subfolders).
@@ -255,6 +338,78 @@ export default function Sidebar() {
   // Last plain-clicked row — the anchor for shift-click ranges.
   const anchorRef = useRef<string | null>(null);
   const openBulkAliasDialog = useAppStore((s) => s.openBulkAliasDialog);
+  const [pulling, setPulling] = useState(false);
+
+  // Mass pull: fetch + merge each selected git repo in turn, then
+  // summarise. A pull that starts a merge conflict is expected, not an
+  // error — the merge status says what actually happened. SVN repos are
+  // skipped (they have their own per-folder Update flow).
+  const doPullSelected = async (ids: string[]) => {
+    if (pulling) return;
+    const targets = repos.filter(
+      (r) => ids.includes(r.id) && (r.kind ?? "git") === "git"
+    );
+    if (targets.length === 0) {
+      showToast(
+        "No git repositories in the selection — SVN repos use their own Update"
+      );
+      return;
+    }
+    // Leave the repo screen — the queue plays out on the home view.
+    useAppStore.getState().selectRepo(null);
+    const setPullQueue = useAppStore.getState().setPullQueue;
+    setPullQueue(
+      targets.map((r) => ({
+        id: r.id,
+        name: displayAlias(r),
+        status: "queued" as const,
+      }))
+    );
+    const setItem = (id: string, status: "pulling" | "done" | "conflicts" | "failed") => {
+      const q = useAppStore.getState().pullQueue;
+      setPullQueue(q.map((it) => (it.id === id ? { ...it, status } : it)));
+    };
+    setPulling(true);
+    let ok = 0;
+    let conflicted = 0;
+    let failed = 0;
+    const problems: string[] = [];
+    for (const r of targets) {
+      setItem(r.id, "pulling");
+      try {
+        await git.pull(r.path).catch(() => null);
+        const ms = await git.mergeStatus(r.path);
+        if (ms.inMerge && ms.conflicts.length > 0) {
+          conflicted++;
+          problems.push(r.name);
+          setItem(r.id, "conflicts");
+        } else {
+          ok++;
+          setItem(r.id, "done");
+        }
+      } catch {
+        failed++;
+        problems.push(r.name);
+        setItem(r.id, "failed");
+      }
+    }
+    setPulling(false);
+    // Keep the results on the home view for a while; clear once nothing
+    // is queued/pulling (a newer batch may have replaced this one).
+    setTimeout(() => {
+      const q = useAppStore.getState().pullQueue;
+      if (q.every((it) => it.status !== "queued" && it.status !== "pulling"))
+        setPullQueue([]);
+    }, 8000);
+    const parts = [`${ok} pulled`];
+    if (conflicted) parts.push(`${conflicted} with conflicts`);
+    if (failed) parts.push(`${failed} failed`);
+    showToast(
+      `Mass pull: ${parts.join(", ")}${
+        problems.length ? ` (${problems.join(", ")})` : ""
+      }`
+    );
+  };
 
   useEffect(() => {
     if (selected.size === 0) return;
@@ -278,6 +433,11 @@ export default function Sidebar() {
   // "folder:<path>" when dragging a folder.
   const startDrag = (e: React.PointerEvent, id: string, label: string) => {
     if (e.button !== 0) return;
+    // Dragging a repo that's part of a multi-selection moves the whole
+    // selection, not just the grabbed row.
+    const multi =
+      !id.startsWith("folder:") && selected.size > 1 && selected.has(id);
+    const ghostLabel = multi ? `${selected.size} selected` : label;
     const startX = e.clientX;
     const startY = e.clientY;
     const rowWidth = (e.currentTarget as HTMLElement).clientWidth;
@@ -301,7 +461,7 @@ export default function Sidebar() {
       }
       setDrag({
         id,
-        label,
+        label: ghostLabel,
         w: rowWidth,
         sbw: sbWidth,
         x: ev.clientX,
@@ -318,6 +478,9 @@ export default function Sidebar() {
       if (t !== null) {
         if (id.startsWith("folder:")) {
           moveFolder(id.slice("folder:".length), t);
+        } else if (multi) {
+          for (const sid of selected)
+            updateRepo(sid, { category: t === "" ? undefined : t });
         } else {
           updateRepo(id, { category: t === "" ? undefined : t });
         }
@@ -338,15 +501,15 @@ export default function Sidebar() {
             viewBox="0 0 16 16"
             fill="none"
             stroke="currentColor"
-            strokeWidth="1.6"
+            strokeWidth="1.5"
             strokeLinecap="round"
             strokeLinejoin="round"
             aria-hidden
           >
-            <path d="M3.5 10.5a3.75 3.75 0 0 1 7.5 0" />
-            <path d="M5.5 10.5v2.2M9 10.5v2.2" />
-            <circle cx="13.4" cy="9.7" r="1.6" />
-            <path d="M3.5 10.5 2 9.2" />
+            <path d="M3 10.5a4.5 4.5 0 0 1 9 0" />
+            <path d="M5.5 10.5v2M9.5 10.5v2" />
+            <circle cx="13.9" cy="8.6" r="1.4" />
+            <path d="M3 10.5 1.8 9.5" />
           </svg>
         </span>
       );
@@ -398,14 +561,28 @@ export default function Sidebar() {
     return () => clearInterval(iv);
   }, [setRepoDirty]);
 
-  const renderRepo = (repo: Repo, nested: boolean) => (
+  const renderRepo = (repo: Repo, nested: boolean) => {
+    // Same spinner the repo header uses — shown on the row while this
+    // repo is being pulled (mass pull via the queue, single pull via
+    // the header button).
+    const pullingNow =
+      pullQueue.some((q) => q.id === repo.id && q.status === "pulling") ||
+      (gitProgress?.phase === "pull" && repo.id === activeRepoId);
+    return (
     <div
       key={repo.id}
       onPointerDown={(e) => startDrag(e, repo.id, displayAlias(repo))}
       className={`repo-item${nested ? " nested" : ""} ${
         repo.id === activeRepoId ? "active" : ""
       }${selected.has(repo.id) ? " selected" : ""}${
-        drag?.id === repo.id ? " lifting" : ""
+        drag &&
+        !drag.id.startsWith("folder:") &&
+        (drag.id === repo.id ||
+          (selected.size > 1 &&
+            selected.has(drag.id) &&
+            selected.has(repo.id)))
+          ? " lifting"
+          : ""
       }`}
       data-repo-id={repo.id}
       title="Click to select/open · shift-click for a range · ctrl-click to add/remove"
@@ -448,21 +625,36 @@ export default function Sidebar() {
     >
       {kindIcon(repo)}
       <span className="repo-item-label">{displayAlias(repo)}</span>
-      {dirtyRepos[repo.id] && (
-        <span className="repo-item-dot" title="Pending changes" />
+      {pullingNow ? (
+        <span className="repo-item-spin" title="Pulling…">
+          <span className="pq-spin" />
+        </span>
+      ) : (
+        dirtyRepos[repo.id] && (
+          <span className="repo-item-dot" title="Pending changes" />
+        )
       )}
       <button
         className="repo-item-more"
-        title="Display name / remove"
-        onClick={(e) => {
-          e.stopPropagation();
-          openAliasDialog(repo.id);
-        }}
+        title="Repo options"
+        onClick={(e) => openRepoCtxMenu(e, repo)}
       >
-        …
+        <svg
+          className="more-dots"
+          width="14"
+          height="14"
+          viewBox="0 0 14 14"
+          fill="currentColor"
+          aria-hidden
+        >
+          <circle cx="2.5" cy="7" r="1.5" />
+          <circle cx="7" cy="7" r="1.5" />
+          <circle cx="11.5" cy="7" r="1.5" />
+        </svg>
       </button>
     </div>
-  );
+    );
+  };
 
   const renderFolder = (node: FolderNode, depth: number) => (
     <div
@@ -487,11 +679,7 @@ export default function Sidebar() {
           e.stopPropagation();
           setCtxRepo(null);
           setCtxEmpty(null);
-          setCtxGroup({
-            x: Math.min(e.clientX, window.innerWidth - 190),
-            y: Math.min(e.clientY, window.innerHeight - 230),
-            name: node.path,
-          });
+          setCtxGroup({ x: e.clientX, y: e.clientY, name: node.path });
         }}
       >
         <span className="repo-group-icon">≡</span>
@@ -543,54 +731,39 @@ export default function Sidebar() {
     };
   }, [ctxRepo, ctxEmpty, ctxGroup]);
 
-  // Lazy privacy check for the lock icon: for git repos whose privacy
-  // is unknown, read the origin remote and, if it's a github.com URL,
-  // ask the API once (the result is persisted on the repo).
+  // A context menu can only be open at a time; if it would spill past the
+  // viewport edge (e.g. right-clicking near the bottom), nudge it back
+  // into view so no option is hidden.
+  const ctxMenuRef = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    if (!ctxRepo && !ctxEmpty && !ctxGroup) return;
+    const menu = ctxMenuRef.current;
+    if (!menu) return;
+    const r = menu.getBoundingClientRect();
+    const shiftY = Math.max(0, r.bottom - (window.innerHeight - 8));
+    const shiftX = Math.max(0, r.right - (window.innerWidth - 8));
+    if (shiftY === 0 && shiftX === 0) return;
+    menu.style.top = `${r.top - shiftY}px`;
+    menu.style.left = `${r.left - shiftX}px`;
+  }, [ctxRepo, ctxEmpty, ctxGroup]);
+
+  // Lazy privacy check for the lock icon (see privacyPump below): the
+  // pump drains every unknown repo, max 3 at a time, and its results
+  // persist on the repo so launches only check genuinely new ones.
   useEffect(() => {
-    const { accounts, activeAccountId } = useAppStore.getState();
+    const { accounts, activeAccountId, repos } = useAppStore.getState();
     const account = accounts.find((a) => a.id === activeAccountId);
     if (!account?.token) return;
-    for (const r of repos) {
-      if (r.kind === "svn" || r.isPrivate !== undefined) continue;
-      void (async () => {
-        try {
-          const url = await git.remoteUrl(r.path);
-          let m =
-            url.match(/^https?:\/\/github\.com\/([^/]+)\/([^/.]+)(?:\.git)?$/) ||
-            url.match(/^git@github\.com:([^/]+)\/([^/.]+)(?:\.git)?$/);
-          if (!m) return;
-          const res = await fetch(
-            `https://api.github.com/repos/${m[1]}/${m[2]}`,
-            {
-              headers: {
-                Authorization: `token ${account.token}`,
-                Accept: "application/vnd.github+json",
-              },
-            }
-          );
-          if (res.status === 404) {
-            // Invisible to the token — treat as private.
-            useAppStore.getState().updateRepo(r.id, { isPrivate: true });
-            return;
-          }
-          if (!res.ok) return;
-          const data = (await res.json()) as { private: boolean };
-          useAppStore.getState().updateRepo(r.id, { isPrivate: data.private });
-        } catch {
-          /* leave unknown — no icon */
-        }
-      })();
-    }
+    const anyPending = repos.some(
+      (r) => r.kind !== "svn" && r.isPrivate === undefined
+    );
+    if (anyPending) void privacyPump(account.token);
   }, [repos]);
 
   const openRepoCtxMenu = (e: React.MouseEvent, repo: Repo) => {
     e.preventDefault();
     e.stopPropagation();
-    setCtxRepo({
-      x: Math.min(e.clientX, window.innerWidth - 190),
-      y: Math.min(e.clientY, window.innerHeight - 40),
-      repo,
-    });
+    setCtxRepo({ x: e.clientX, y: e.clientY, repo });
   };
 
   const openRepo = async () => {
@@ -644,10 +817,7 @@ export default function Sidebar() {
             // Empty sidebar space → "New folder…" (rows stopPropagation).
             e.preventDefault();
             setCtxRepo(null);
-            setCtxEmpty({
-              x: Math.min(e.clientX, window.innerWidth - 190),
-              y: Math.min(e.clientY, window.innerHeight - 60),
-            });
+            setCtxEmpty({ x: e.clientX, y: e.clientY });
           }}
         >
           {selected.size > 1 && (
@@ -655,6 +825,14 @@ export default function Sidebar() {
               <span className="selection-count">
                 {selected.size} selected
               </span>
+              <button
+                className="selection-pull"
+                title="Fetch + merge every selected repository"
+                disabled={pulling}
+                onClick={() => void doPullSelected([...selected])}
+              >
+                {pulling ? "Pulling…" : "Pull all"}
+              </button>
               <button
                 className="selection-clear"
                 title="Clear selection (Esc)"
@@ -726,6 +904,7 @@ export default function Sidebar() {
 
       {ctxRepo && (
         <div
+          ref={ctxMenuRef}
           className="ctx-menu"
           style={{ top: ctxRepo.y, left: ctxRepo.x }}
         >
@@ -744,6 +923,26 @@ export default function Sidebar() {
           <div className="ctx-menu-sep" />
           <button
             className="ctx-menu-item"
+            disabled={pulling}
+            onClick={() => {
+              // If this repo is part of a multi-selection, pull the whole
+              // selection; otherwise just this repo.
+              const targets =
+                selected.size > 1 && selected.has(ctxRepo.repo.id)
+                  ? [...selected]
+                  : [ctxRepo.repo.id];
+              setCtxRepo(null);
+              void doPullSelected(targets);
+            }}
+          >
+            {pulling
+              ? "Pulling…"
+              : selected.size > 1 && selected.has(ctxRepo.repo.id)
+                ? `Pull ${selected.size} selected`
+                : "Pull"}
+          </button>
+          <button
+            className="ctx-menu-item"
             onClick={() => {
               // If this repo is part of a multi-selection, alias the whole
               // selection; otherwise just this repo.
@@ -756,15 +955,6 @@ export default function Sidebar() {
             }}
           >
             Create aliases…
-          </button>
-          <button
-            className="ctx-menu-item"
-            onClick={() => {
-              setNewFolderFor(ctxRepo.repo);
-              setCtxRepo(null);
-            }}
-          >
-            New folder…
           </button>
           {ctxRepo.repo.category && (
             <button
@@ -793,6 +983,7 @@ export default function Sidebar() {
 
       {ctxEmpty && (
         <div
+          ref={ctxMenuRef}
           className="ctx-menu"
           style={{ top: ctxEmpty.y, left: ctxEmpty.x }}
         >
@@ -810,6 +1001,7 @@ export default function Sidebar() {
 
       {ctxGroup && (
         <div
+          ref={ctxMenuRef}
           className="ctx-menu"
           style={{ top: ctxGroup.y, left: ctxGroup.x }}
         >
@@ -836,7 +1028,7 @@ export default function Sidebar() {
             <button
               className="ctx-menu-item"
               onClick={() => {
-                setFolderMarks(setFolderMark(ctxGroup.name, "bohemia"));
+                setMark(ctxGroup.name, "bohemia");
                 setCtxGroup(null);
               }}
             >
@@ -847,7 +1039,7 @@ export default function Sidebar() {
             <button
               className="ctx-menu-item"
               onClick={() => {
-                setFolderMarks(setFolderMark(ctxGroup.name, "rhs"));
+                setMark(ctxGroup.name, "rhs");
                 setCtxGroup(null);
               }}
             >
@@ -858,7 +1050,7 @@ export default function Sidebar() {
             <button
               className="ctx-menu-item"
               onClick={() => {
-                setFolderMarks(setFolderMark(ctxGroup.name, null));
+                setMark(ctxGroup.name, null);
                 setCtxGroup(null);
               }}
             >
@@ -996,24 +1188,6 @@ export default function Sidebar() {
         />
       )}
 
-      {newFolderFor && (
-        <PromptDialog
-          title="New folder"
-          message={`Put “${displayAlias(newFolderFor)}” into a new folder`}
-          input={{
-            placeholder: "Folder name (e.g. Arma4)",
-            submitLabel: "Create",
-            validate: (v: string) =>
-              v.trim() ? null : "Folder name cannot be empty",
-          }}
-          onResolve={(name) => {
-            updateRepo(newFolderFor.id, { category: name.trim() });
-            setNewFolderFor(null);
-          }}
-          onClose={() => setNewFolderFor(null)}
-        />
-      )}
-
       {drag && (
         <div
           className="repo-drag-ghost"
@@ -1058,8 +1232,8 @@ function SidebarFooter() {
       </button>
       <button
         className="icon-btn settings-gear"
-        onClick={() => openSettings("theme")}
-        title="Theme settings"
+        onClick={() => openSettings("appearance")}
+        title="Settings"
       >
         ⚙
       </button>

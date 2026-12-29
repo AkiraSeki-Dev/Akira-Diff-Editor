@@ -14,6 +14,9 @@ pub struct RepoEntry {
     /// "git" | "svn" — older lists predate SVN support and omit it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
+    /// Sidebar lock icon state (GitHub privacy check / clone list).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_private: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alias_prefix: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

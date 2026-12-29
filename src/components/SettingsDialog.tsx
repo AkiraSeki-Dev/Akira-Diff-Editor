@@ -1,7 +1,11 @@
 import { useEffect, useState } from "react";
-import { exit } from "@tauri-apps/api/app";
+import { exit, getVersion } from "@tauri-apps/api/app";
 import { useAppStore, type Account, type Theme } from "../store/useAppStore";
-import { ai } from "../lib/ai";
+import {
+  ai,
+  EXT_AI_PROVIDERS,
+  extAiProvider as extProviderById,
+} from "../lib/ai";
 import { jira } from "../lib/jira";
 import Modal from "./Modal";
 import ColorPicker from "./ColorPicker";
@@ -11,6 +15,14 @@ import {
   deriveTheme,
   isValidHex,
 } from "../lib/color";
+import {
+  DATE_FORMATS,
+  TIME_FORMATS,
+  NUMBER_FORMATS,
+  type DateFormat,
+  type TimeFormat,
+  type NumberFormat,
+} from "../lib/format";
 
 interface GitHubUser {
   login: string;
@@ -21,66 +33,238 @@ interface GitHubUser {
 /** AKIRA's registered GitHub OAuth App (public id, not a secret). */
 
 
+type SettingsTabId = "account" | "appearance" | "integrations" | "advanced";
+
+const SETTINGS_TABS: { id: SettingsTabId; label: string }[] = [
+  { id: "account", label: "Account" },
+  { id: "appearance", label: "Appearance" },
+  { id: "integrations", label: "Integrations" },
+  { id: "advanced", label: "Advanced" },
+];
+
+/** Small line icon per settings tab — same stroke style as the sidebar. */
+function TabIcon({ id }: { id: SettingsTabId }) {
+  const common = {
+    width: 15,
+    height: 15,
+    viewBox: "0 0 16 16",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.5,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+    "aria-hidden": true,
+  };
+  switch (id) {
+    case "account":
+      return (
+        <svg {...common}>
+          <circle cx="8" cy="5" r="2.6" />
+          <path d="M3 13.5a5 5 0 0 1 10 0" />
+        </svg>
+      );
+    case "appearance":
+      return (
+        <svg {...common}>
+          <path d="M11.3 2.7a1.6 1.6 0 0 1 2.3 2.3L6 12.6l-3 1 1-3z" />
+          <path d="M9.8 4.2l2.3 2.3" />
+        </svg>
+      );
+    case "integrations":
+      return (
+        <svg {...common}>
+          <path d="M6 6V2.5M10 6V2.5" />
+          <path d="M4.5 6h7v2.2a3.5 3.5 0 0 1-7 0z" />
+          <path d="M8 11.7V14" />
+        </svg>
+      );
+    case "advanced":
+      return (
+        <svg {...common}>
+          <path d="M2.5 5h11M2.5 11h11" />
+          <circle cx="6" cy="5" r="1.7" />
+          <circle cx="10.5" cy="11" r="1.7" />
+        </svg>
+      );
+  }
+}
+
 export default function SettingsDialog() {
   const open = useAppStore((s) => s.settingsOpen);
   const target = useAppStore((s) => s.settingsTab);
   const close = useAppStore((s) => s.closeSettings);
-  const hideToTray = useAppStore((s) => s.hideToTray);
-  const setHideToTrayPref = useAppStore((s) => s.setHideToTrayPref);
+  const [tab, setTab] = useState<SettingsTabId>(target);
 
-  // One flat page instead of tabs; a "target" (from the tray's Account /
-  // Theme items, or the sidebar gear) scrolls to that section.
+  // Opening the dialog with a target (tray menu / sidebar gear) jumps to
+  // that tab; a plain gear click lands on the current one.
   useEffect(() => {
-    if (!open) return;
-    const el = document.getElementById(
-      target === "theme" ? "settings-theme" : "settings-account"
-    );
-    el?.scrollIntoView({ block: "start" });
+    if (open) setTab(target);
   }, [open, target]);
 
   if (!open) return null;
 
   return (
-    <Modal title="Settings" onClose={close}>
-        <div id="settings-account" className="settings-section-title">
-          Account
+    <Modal title="Settings" onClose={close} className="modal-wide">
+      <div className="settings-layout">
+        <nav className="settings-nav">
+          {SETTINGS_TABS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              className={`settings-nav-item ${tab === t.id ? "active" : ""}`}
+              onClick={() => setTab(t.id)}
+            >
+              <TabIcon id={t.id} />
+              {t.label}
+            </button>
+          ))}
+        </nav>
+        <div className="settings-content">
+          {tab === "account" && <AccountTab />}
+          {tab === "appearance" && (
+            <>
+              <div className="settings-sub-title">Theme</div>
+              <ThemeTab />
+              <div className="settings-sub-title">Formatting</div>
+              <FormattingTab />
+            </>
+          )}
+          {tab === "integrations" && <AiTab />}
+          {tab === "advanced" && <AdvancedTab />}
         </div>
-        <AccountTab />
-        <div id="settings-theme" className="settings-section-title">
-          Theme
-        </div>
-        <ThemeTab />
-        <div id="settings-window" className="settings-section-title">
-          Window
-        </div>
-        <label className="settings-check">
-          <input
-            type="checkbox"
-            checked={hideToTray}
-            onChange={(e) => setHideToTrayPref(e.target.checked)}
-          />
-          <span>
-            Hide to the tray when the window is closed{" "}
-            <span className="settings-hint-inline">(off = exit the app)</span>
-          </span>
-        </label>
-        <div id="settings-ai" className="settings-section-title">
-          AI
-        </div>
-        <AiTab />
-        <div className="modal-actions">
-          <button
-            className="btn btn-danger btn-sm"
-            style={{ marginRight: "auto" }}
-            onClick={() => void exit()}
-          >
-            Exit AKI Diff Editor
-          </button>
-          <button className="btn btn-ghost" onClick={close}>
-            Close
-          </button>
-        </div>
+      </div>
+      <div className="modal-actions settings-actions">
+        <button className="btn btn-danger btn-sm" onClick={() => void exit()}>
+          Exit AKI Diff Editor
+        </button>
+        {/* flex:1 spacer + footnote: takes exactly the space between the
+            buttons, so the text only ever flows up to where Close begins.
+            Empty on other tabs (still keeps the buttons at the edges). */}
+        <span className="modal-footnote">
+          {tab === "integrations" && (
+            <>
+              Used by the commit panel's <code>Generate</code> button. Bohemia
+              repos send the diffs to <code>qwen-coder</code> on
+              ai.bistudio.com; every other repo (RHS, unmarked) uses the
+              external provider above. Keys are stored in the Windows
+              Credential Manager.
+            </>
+          )}
+        </span>
+        <button className="btn btn-ghost" onClick={close}>
+          Close
+        </button>
+      </div>
     </Modal>
+  );
+}
+
+function AdvancedTab() {
+  const hideToTray = useAppStore((s) => s.hideToTray);
+  const setHideToTrayPref = useAppStore((s) => s.setHideToTrayPref);
+
+  return (
+    <div className="settings-body">
+      <label className="settings-check">
+        <input
+          type="checkbox"
+          checked={hideToTray}
+          onChange={(e) => setHideToTrayPref(e.target.checked)}
+        />
+        <span>
+          Hide to the tray when the window is closed{" "}
+          <span className="settings-hint-inline">(off = exit the app)</span>
+        </span>
+      </label>
+      <div className="settings-sub-title">Updates</div>
+      <UpdatesTab />
+    </div>
+  );
+}
+
+/** Date / time / number display formats — applies across the app's own
+    timestamps and counts (git's own commit dates are not reformatable). */
+function FormattingTab() {
+  const formatting = useAppStore((s) => s.formatting);
+  const setFormatting = useAppStore((s) => s.setFormatting);
+
+  return (
+    <div className="settings-body">
+      <div className="format-row">
+        <div className="format-field">
+          <label className="field-label">Date format</label>
+          <select
+            className="field-select"
+            value={formatting.date}
+            onChange={(e) =>
+              setFormatting({
+                ...formatting,
+                date: e.target.value as DateFormat,
+              })
+            }
+          >
+            {DATE_FORMATS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="format-field">
+          <label className="field-label">Time format</label>
+          <select
+            className="field-select"
+            value={formatting.time}
+            onChange={(e) =>
+              setFormatting({
+                ...formatting,
+                time: e.target.value as TimeFormat,
+              })
+            }
+          >
+            {TIME_FORMATS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <div className="format-row">
+        <div className="format-field">
+          <label className="field-label">Number format</label>
+          <select
+            className="field-select"
+            value={formatting.number}
+            onChange={(e) =>
+              setFormatting({
+                ...formatting,
+                number: e.target.value as NumberFormat,
+              })
+            }
+          >
+            {NUMBER_FORMATS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <label className="settings-check">
+        <input
+          type="checkbox"
+          checked={formatting.absoluteDates}
+          onChange={(e) =>
+            setFormatting({
+              ...formatting,
+              absoluteDates: e.target.checked,
+            })
+          }
+        />
+        <span>Prefer absolute dates over relative</span>
+      </label>
+    </div>
   );
 }
 
@@ -513,11 +697,30 @@ function AiTab() {
   const showToast = useAppStore((s) => s.showToast);
   const aiBaseUrl = useAppStore((s) => s.aiBaseUrl);
   const setAiBaseUrl = useAppStore((s) => s.setAiBaseUrl);
+  const extAiProvider = useAppStore((s) => s.extAiProvider);
+  const setExtAiProvider = useAppStore((s) => s.setExtAiProvider);
+  const extAiBaseUrl = useAppStore((s) => s.extAiBaseUrl);
+  const setExtAiBaseUrl = useAppStore((s) => s.setExtAiBaseUrl);
+  const extAiModel = useAppStore((s) => s.extAiModel);
+  const setExtAiModel = useAppStore((s) => s.setExtAiModel);
+  const activeExtProv = extProviderById(extAiProvider);
+
+  // Switching provider resets base URL + model to the preset's defaults
+  // (the user can still edit either afterwards).
+  const onExtProvider = (id: string) => {
+    const p = extProviderById(id);
+    setExtAiProvider(id);
+    setExtAiBaseUrl(p.baseUrl);
+    setExtAiModel(p.defaultModel);
+  };
 
   // Only the set/not-set flag is ever read from the backend — the key
   // itself lives in the Windows Credential Manager, not the webview.
   const [keySet, setKeySet] = useState<boolean | null>(null);
   const [keyDraft, setKeyDraft] = useState("");
+  // External (non-Bohemia) provider key — separate target, same pattern.
+  const [extKeySet, setExtKeySet] = useState<boolean | null>(null);
+  const [extKeyDraft, setExtKeyDraft] = useState("");
   // Jira Cloud (optional): Atlassian email + API token, for validating a
   // typed ticket and grounding Generate in what the ticket actually says.
   const [jiraSet, setJiraSet] = useState<boolean | null>(null);
@@ -528,14 +731,17 @@ function AiTab() {
   // A stored key + an empty draft → show the dot mask in the field so it
   // reads as a filled-in password rather than an empty box.
   const showMask = keySet === true && keyDraft === "";
-
-  const refreshStatus = () =>
-    ai.keyStatus()
-      .then(setKeySet)
-      .catch((e) => showToast(`Credential Manager: ${String(e)}`));
+  const showExtMask = extKeySet === true && extKeyDraft === "";
 
   useEffect(() => {
-    void refreshStatus();
+    ai
+      .keyStatus()
+      .then(setKeySet)
+      .catch((e) => showToast(`Credential Manager: ${String(e)}`));
+    ai
+      .extKeyStatus()
+      .then(setExtKeySet)
+      .catch(() => setExtKeySet(false));
     jira
       .credStatus()
       .then(setJiraSet)
@@ -576,6 +782,34 @@ function AiTab() {
     }
   };
 
+  const saveExtKey = async () => {
+    if (!extKeyDraft.trim()) return;
+    setBusy(true);
+    try {
+      await ai.extKeySet(extKeyDraft);
+      setExtKeyDraft("");
+      setExtKeySet(true);
+      showToast("External AI key saved");
+    } catch (e) {
+      showToast(`Save failed: ${String(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const clearExtKey = async () => {
+    setBusy(true);
+    try {
+      await ai.extKeyClear();
+      setExtKeySet(false);
+      showToast("External AI key removed");
+    } catch (e) {
+      showToast(`Clear failed: ${String(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const saveJira = async () => {
     if (!jiraEmail.trim() || !jiraToken.trim()) return;
     setBusy(true);
@@ -609,6 +843,85 @@ function AiTab() {
 
   return (
     <div className="settings-body">
+      <div className="settings-sub-title">External AI (Other Repos)</div>
+      <div className="ai-row">
+        <label className="field-label">Provider</label>
+        <select
+          className="field-select"
+          value={activeExtProv.id}
+          onChange={(e) => onExtProvider(e.target.value)}
+        >
+          {EXT_AI_PROVIDERS.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.label}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="ai-row">
+        <label className="field-label">
+          API key
+          {extKeySet !== null && (
+            <span className={extKeySet ? "ai-key-state set" : "ai-key-state"}>
+              {extKeySet ? " · saved" : " · not set"}
+            </span>
+          )}
+        </label>
+        <div className="ai-key-row">
+          <input
+            className="text-input"
+            type="password"
+            value={showExtMask ? KEY_MASK : extKeyDraft}
+            spellCheck={false}
+            placeholder="Any OpenAI-compatible key (sk-…)"
+            onChange={(e) => {
+              const v = e.target.value;
+              setExtKeyDraft(showExtMask ? v.replace(/•/g, "") : v);
+            }}
+            onKeyDown={(e) => e.key === "Enter" && void saveExtKey()}
+          />
+          <button
+            className="btn btn-sm"
+            disabled={busy || !extKeyDraft.trim()}
+            onClick={() => void saveExtKey()}
+          >
+            Save
+          </button>
+          <button
+            className="btn btn-ghost btn-sm"
+            disabled={busy || extKeySet !== true}
+            onClick={() => void clearExtKey()}
+          >
+            Clear
+          </button>
+        </div>
+      </div>
+      <div className="ai-row">
+        <label className="field-label">API base URL</label>
+        <input
+          className="text-input"
+          value={extAiBaseUrl}
+          spellCheck={false}
+          placeholder={activeExtProv.baseUrl}
+          onChange={(e) => setExtAiBaseUrl(e.target.value)}
+        />
+      </div>
+      <div className="ai-row">
+        <label className="field-label">Model</label>
+        <input
+          className="text-input"
+          value={extAiModel}
+          spellCheck={false}
+          placeholder={activeExtProv.modelHint}
+          onChange={(e) => setExtAiModel(e.target.value)}
+        />
+        <div className="settings-hint" style={{ marginTop: 4 }}>
+          {activeExtProv.id === "ollama"
+            ? "Runs on your machine — no real key needed; save any placeholder (e.g. “ollama”)."
+            : `Typical: ${activeExtProv.modelHint}`}
+        </div>
+      </div>
+      <div className="settings-sub-title">Bohemia AI (Bohemia Interactive)</div>
       <div className="ai-row">
         <label className="field-label">
           API key
@@ -658,6 +971,7 @@ function AiTab() {
           onChange={(e) => setAiBaseUrl(e.target.value)}
         />
       </div>
+      <div className="settings-sub-title">Jira Cloud (Bohemia Interactive)</div>
       <div className="ai-row">
         <label className="field-label">
           Jira Cloud (optional)
@@ -703,11 +1017,78 @@ function AiTab() {
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+function UpdatesTab() {
+  const checkForUpdates = useAppStore((s) => s.checkForUpdates);
+  const updateInfo = useAppStore((s) => s.updateInfo);
+  const installUpdate = useAppStore((s) => s.installUpdate);
+  const [version, setVersion] = useState<string>("…");
+  const [checking, setChecking] = useState(false);
+  const [result, setResult] = useState<string | null>(null);
+
+  useEffect(() => {
+    getVersion()
+      .then(setVersion)
+      .catch(() => setVersion("unknown"));
+  }, []);
+
+  const checkNow = async () => {
+    setChecking(true);
+    setResult(null);
+    await checkForUpdates();
+    setChecking(false);
+    // `updateInfo` is set only when a NEWER release is out (and not
+    // snoozed) — otherwise the current build is the latest published.
+    const info = useAppStore.getState().updateInfo;
+    setResult(
+      info
+        ? `Update available: v${info.version}`
+        : "You're on the latest version"
+    );
+  };
+
+  return (
+    <div className="settings-body">
+      <div className="ai-row">
+        <label className="field-label">Current version</label>
+        <div className="ai-key-row">
+          <span className="update-version">v{version}</span>
+          <button
+            className="btn btn-sm"
+            disabled={checking}
+            onClick={() => void checkNow()}
+          >
+            {checking ? "Checking…" : "Check for updates"}
+          </button>
+          {updateInfo && (
+            <button className="btn btn-primary btn-sm" onClick={installUpdate}>
+              Install v{updateInfo.version}
+            </button>
+          )}
+        </div>
+      </div>
+      {result && <div className="settings-hint update-result">{result}</div>}
       <div className="settings-hint">
-        Used by the commit panel's <code>Generate</code> button: the diffs
-        of the ticked files are sent to <code>qwen-coder</code> on
-        ai.bistudio.com and the answer fills in the summary and description.
-        The key is stored in the Windows Credential Manager.
+        Updates come from this repo's{" "}
+        <a
+          className="settings-link"
+          onClick={(e) => {
+            e.preventDefault();
+            git
+              .openUrl(
+                "https://github.com/AkiraSeki-Dev/akira-github-desktop/releases"
+              )
+              .catch(() => {});
+          }}
+        >
+          GitHub Releases
+        </a>
+        . The app checks automatically on launch and every 15 minutes; a
+        banner appears at the top of the window when a new version is
+        available.
       </div>
     </div>
   );

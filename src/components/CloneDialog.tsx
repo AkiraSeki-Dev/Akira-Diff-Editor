@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import {
   useAppStore,
@@ -38,8 +38,17 @@ export default function CloneDialog() {
   const [ghRepos, setGhRepos] = useState<GhRepo[] | null>(null);
   const [ghError, setGhError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  // Last plain-clicked row — the anchor for shift-click ranges.
+  const anchorRef = useRef<string | null>(null);
   const [cloning, setCloning] = useState(false);
+  // Mass-clone progress / summary (dialog stays open, unlike a single clone).
+  const [progress, setProgress] = useState<{
+    done: number;
+    total: number;
+    name: string;
+  } | null>(null);
+  const [doneMsg, setDoneMsg] = useState<string | null>(null);
   const [ghRefreshing, setGhRefreshing] = useState(false);
   const [ghCollapsed, setGhCollapsed] = useState<Record<string, boolean>>({});
   // True when /user/orgs was refused — the token predates the read:org
@@ -163,7 +172,10 @@ export default function CloneDialog() {
       setTab("github");
       setUrl("");
       setFilter("");
-      setSelected(null);
+      setSelected(new Set());
+      anchorRef.current = null;
+      setProgress(null);
+      setDoneMsg(null);
       setGhCollapsed({});
       setLocalPath(localStorage.getItem(BASE_DIR_KEY) ?? "");
       loadGhRepos();
@@ -185,53 +197,151 @@ export default function CloneDialog() {
     }
   };
 
-  const chosen = ghRepos?.find((r) => r.full === selected) ?? null;
-  const cloneUrl =
-    tab === "github" ? (chosen?.cloneUrl ?? "") : url.trim();
-  const folder =
-    tab === "github"
-      ? (chosen?.name ?? "")
-      : repoNameFromUrl(url.trim() || "repo");
-  const dest = localPath
-    ? localPath.replace(/[\\/]+$/, "") + "/" + (folder || "repo")
-    : folder || "repo";
+  // Everything about to be cloned — GitHub tab: multi-selected rows,
+  // URL tab: one URL per line. Duplicate folder names are disambiguated
+  // within the batch so two same-named repos can't overwrite each other.
+  const items = (() => {
+    const raw =
+      tab === "github"
+        ? (ghRepos ?? [])
+            .filter((r) => selected.has(r.full))
+            .map((r) => ({
+              url: r.cloneUrl,
+              folder: r.name,
+              isPrivate: r.isPrivate,
+              owner: r.full.split("/")[0],
+            }))
+        : url
+            .split("\n")
+            .map((l) => l.trim())
+            .filter((l) => l && !l.startsWith("#"))
+            .map((u) => ({
+              url: u,
+              folder: repoNameFromUrl(u),
+              isPrivate: false,
+              owner: "",
+            }));
+    const seen = new Map<string, number>();
+    return raw.map((t) => {
+      let folder = t.folder;
+      const n = seen.get(folder) ?? 0;
+      seen.set(folder, n + 1);
+      if (n > 0)
+        folder = t.owner ? `${t.owner}-${t.folder}` : `${t.folder}-${n + 1}`;
+      const dest = localPath
+        ? localPath.replace(/[\\/]+$/, "") + "/" + folder
+        : folder;
+      return { ...t, dest };
+    });
+  })();
 
-  const doClone = async () => {
-    if (!cloneUrl) {
-      showToast(
-        tab === "github"
-          ? "Choose a repository from the list"
-          : "Enter a repository URL"
-      );
-      return;
-    }
-    setCloning(true);
-    setBusy(`Cloning ${baseName(dest)}…`);
-    // Close the dialog — the repo appears in the sidebar with a
-    // download icon while the clone runs in the background.
-    setCloningName(baseName(dest));
-    setGitProgress({ phase: "clone", line: `Cloning into '${dest}'` });
-    setOpen(false);
+  // Clone one repo in the background; returns the top-level path (the
+  // repo id) on success. The sidebar's download icon + live git progress
+  // come from the store, same as the original single-clone flow.
+  const cloneOne = async (it: {
+    url: string;
+    dest: string;
+    isPrivate: boolean;
+  }): Promise<string | null> => {
+    setCloningName(baseName(it.dest));
+    setGitProgress({ phase: "clone", line: `Cloning into '${it.dest}'` });
     try {
-      const cloned = await git.clone(cloneUrl, dest);
+      const cloned = await git.clone(it.url, it.dest);
       const top = await git.open(cloned);
       addRepo({
         id: top,
         name: baseName(top),
         path: top,
-        cloneUrl,
-        isPrivate: tab === "github" ? chosen?.isPrivate : undefined,
+        cloneUrl: it.url,
+        isPrivate: it.isPrivate || undefined,
       });
-      selectRepo(top);
-      showToast(`Cloned ${baseName(top)}`);
+      return top;
     } catch (e) {
-      showToast(`Clone failed: ${String(e)}`);
+      console.warn(`Clone failed: ${it.url}`, e);
+      return null;
     } finally {
       setGitProgress(null);
       setCloningName(null);
+    }
+  };
+
+  const doClone = async () => {
+    if (items.length === 0) {
+      showToast(
+        tab === "github"
+          ? "Choose one or more repositories"
+          : "Enter at least one repository URL"
+      );
+      return;
+    }
+    // Single repo: original flow — close the dialog, icon in the sidebar.
+    if (items.length === 1) {
+      const it = items[0];
+      setCloning(true);
+      setBusy(`Cloning ${baseName(it.dest)}…`);
+      setOpen(false);
+      const top = await cloneOne(it);
       setCloning(false);
       setBusy(null);
+      if (top) {
+        selectRepo(top);
+        showToast(`Cloned ${baseName(top)}`);
+      } else {
+        showToast(`Clone failed: ${baseName(it.dest)}`);
+      }
+      return;
     }
+    // Mass clone: keep the dialog open and report progress.
+    setCloning(true);
+    setDoneMsg(null);
+    let ok = 0;
+    let lastTop: string | null = null;
+    const failed: string[] = [];
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      setProgress({ done: i, total: items.length, name: baseName(it.dest) });
+      const top = await cloneOne(it);
+      if (top) {
+        ok++;
+        lastTop = top;
+      } else {
+        failed.push(baseName(it.dest));
+      }
+    }
+    setProgress(null);
+    setCloning(false);
+    if (lastTop) selectRepo(lastTop);
+    const msg = `Mass clone: ${ok} cloned${
+      failed.length ? `, ${failed.length} failed (${failed.join(", ")})` : ""
+    }`;
+    setDoneMsg(msg);
+    showToast(msg);
+  };
+
+  // Windows-style multi-select: plain click = single, Ctrl/⌘ = toggle,
+  // Shift = range from the last plain-clicked row.
+  const toggleSelect = (full: string, e: MouseEvent) => {
+    if (e.shiftKey && anchorRef.current) {
+      const names = filtered.map((r) => r.full);
+      const a = names.indexOf(anchorRef.current);
+      const b = names.indexOf(full);
+      if (a !== -1 && b !== -1) {
+        const [lo, hi] = a < b ? [a, b] : [b, a];
+        setSelected(new Set(names.slice(lo, hi + 1)));
+        return;
+      }
+    }
+    if (e.ctrlKey || e.metaKey) {
+      setSelected((prev) => {
+        const next = new Set(prev);
+        if (next.has(full)) next.delete(full);
+        else next.add(full);
+        return next;
+      });
+    } else {
+      setSelected(new Set([full]));
+    }
+    anchorRef.current = full;
   };
 
   const filtered = (ghRepos ?? []).filter((r) =>
@@ -360,9 +470,9 @@ export default function CloneDialog() {
                       <button
                         key={r.full}
                         className={`gh-row ${
-                          selected === r.full ? "selected" : ""
+                          selected.has(r.full) ? "selected" : ""
                         }`}
-                        onClick={() => setSelected(r.full)}
+                        onClick={(e) => toggleSelect(r.full, e)}
                       >
                         <span className="gh-row-icon">
                           {r.isPrivate ? "🔒\uFE0E" : "🔓\uFE0E"}
@@ -383,14 +493,17 @@ export default function CloneDialog() {
       ) : (
         <>
           <label className="field-label">URL</label>
-          <input
-            className="text-input"
+          <textarea
+            className="text-input clone-urlarea"
             value={url}
             onChange={(e) => setUrl(e.target.value)}
-            placeholder="https://github.com/user/repo.git"
+            placeholder={"https://github.com/user/repo.git"}
             autoFocus
-            onKeyDown={(e) => e.key === "Enter" && doClone()}
           />
+          <div className="clone-hint">
+            One URL per line — they all clone at once. Lines starting
+            with # are ignored.
+          </div>
         </>
       )}
 
@@ -410,10 +523,28 @@ export default function CloneDialog() {
           Choose…
         </button>
       </div>
-      {(localPath || folder) && (
+      {items.length > 0 && (
         <div className="clone-dest">
-          Clones to <code>{dest}</code>
+          {items.length === 1 ? (
+            <>
+              Clones to <code>{items[0].dest}</code>
+            </>
+          ) : (
+            <>
+              Clones {items.length} repositories — first to{" "}
+              <code>{items[0].dest}</code>
+            </>
+          )}
         </div>
+      )}
+      {progress && (
+        <div className="clone-status">
+          Cloning {progress.done + 1} of {progress.total}:{" "}
+          {progress.name}…
+        </div>
+      )}
+      {!progress && doneMsg && (
+        <div className="clone-status">{doneMsg}</div>
       )}
       <div className="modal-actions">
         <button
@@ -426,9 +557,13 @@ export default function CloneDialog() {
         <button
           className="btn btn-primary"
           onClick={doClone}
-          disabled={cloning || !cloneUrl}
+          disabled={cloning || items.length === 0}
         >
-          {cloning ? "Cloning…" : "Clone"}
+          {cloning
+            ? "Cloning…"
+            : items.length > 1
+              ? `Clone ${items.length}`
+              : "Clone"}
         </button>
       </div>
     </Modal>

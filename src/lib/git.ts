@@ -70,7 +70,7 @@ export interface BranchList {
 
 export const git = {
   open: (path: string) => invoke<string>("repo_open", { path }),
-  remoteUrl: (path: string) => invoke<string>("repo_remote_url", { path }),
+  remoteUrl: (path: string) => invoke<string>("repo_remote_url", { repo: path }),
   deleteLocal: (path: string) => invoke<string>("repo_delete_local", { path }),
   status: (repo: string) => invoke<RepoStatus>("repo_status", { repo }),
   branches: (repo: string) => invoke<BranchList>("repo_branches", { repo }),

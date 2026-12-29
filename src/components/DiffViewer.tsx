@@ -12,6 +12,7 @@ import { useAppStore } from "../store/useAppStore";
 import { git, type DiffLine } from "../lib/git";
 import { svn } from "../lib/svn";
 import { wordRanges, type CharRange } from "../lib/worddiff";
+import { formatNumber } from "../lib/format";
 
 /** GitHub Desktop's row pairing: k-th deleted line against k-th added line
     of the same change run — by position, not by content similarity. */
@@ -1965,6 +1966,8 @@ const GapBar = memo(function GapBar({
   expanded: boolean;
   onToggle: (idx: number) => void;
 }) {
+  const numberFormat = useAppStore((s) => s.formatting.number);
+  const n = formatNumber(count, numberFormat);
   return (
     <div
       className={`diff-gap${expanded ? " open" : ""}`}
@@ -1976,8 +1979,8 @@ const GapBar = memo(function GapBar({
       }
     >
       {expanded
-        ? `⌃ ${count.toLocaleString()} unchanged — click to hide`
-        : `⋯ ${count.toLocaleString()} unchanged ⋯`}
+        ? `⌃ ${n} unchanged — click to hide`
+        : `⋯ ${n} unchanged ⋯`}
     </div>
   );
 });
