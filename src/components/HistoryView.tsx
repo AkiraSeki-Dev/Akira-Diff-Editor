@@ -323,7 +323,7 @@ export default function HistoryView({ repo, onRefresh }: Props) {
               .includes(q) || (revNum !== q && c.hash.includes(revNum))
         );
 
-  const startHistResize = (e: React.MouseEvent) => {
+  const startHistResize = (e: React.PointerEvent) => {
     // Parent is the .history row; keep at least 160px for the file column.
     const row = e.currentTarget.parentElement;
     startColResize(e, {
@@ -438,7 +438,7 @@ export default function HistoryView({ repo, onRefresh }: Props) {
       <div
         className="pane-resizer edge-resizer hist-edge"
         title="Drag to resize"
-        onMouseDown={startHistResize}
+        onPointerDown={startHistResize}
       />
       </div>
 

@@ -1,4 +1,4 @@
-import type { MouseEvent as ReactMouseEvent } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
 
 interface ResizeOpts {
   min: number;
@@ -9,10 +9,18 @@ interface ResizeOpts {
 
 /**
  * Drag a vertical divider to resize a pane. Tracks the window-level
- * mousemove/mouseup so the drag keeps working when the cursor leaves
- * the divider (e.g. over the diff pane).
+ * pointermove/pointerup so the drag keeps working when the cursor
+ * leaves the divider (e.g. over the diff pane).
+ *
+ * Uses pointer capture on the divider itself so pointerup is
+ * guaranteed to be delivered even when the button is released outside
+ * the window — without it a lost release leaves body.resizing-col
+ * stuck (pointer-events: none on everything) and the divider dead.
  */
-export function startColResize(e: ReactMouseEvent, opts: ResizeOpts): void {
+export function startColResize(
+  e: ReactPointerEvent,
+  opts: ResizeOpts
+): void {
   e.preventDefault();
   const startX = e.clientX;
   const startW = opts.get();
@@ -21,7 +29,12 @@ export function startColResize(e: ReactMouseEvent, opts: ResizeOpts): void {
   const el = e.currentTarget as HTMLElement;
   document.body.classList.add("resizing-col");
   el.classList.add("active");
-  const move = (ev: MouseEvent) => {
+  try {
+    el.setPointerCapture(e.pointerId);
+  } catch {
+    /* capture unsupported — window listeners still cover most cases */
+  }
+  const move = (ev: PointerEvent) => {
     opts.set(
       Math.min(opts.max, Math.max(opts.min, startW + ev.clientX - startX))
     );
@@ -29,9 +42,14 @@ export function startColResize(e: ReactMouseEvent, opts: ResizeOpts): void {
   const up = () => {
     document.body.classList.remove("resizing-col");
     el.classList.remove("active");
-    window.removeEventListener("mousemove", move);
-    window.removeEventListener("mouseup", up);
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", up);
+    window.removeEventListener("pointercancel", up);
+    window.removeEventListener("blur", up);
   };
-  window.addEventListener("mousemove", move);
-  window.addEventListener("mouseup", up);
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", up);
+  window.addEventListener("pointercancel", up);
+  // Alt-Tabbing mid-drag also ends it, so the state can't strand.
+  window.addEventListener("blur", up);
 }

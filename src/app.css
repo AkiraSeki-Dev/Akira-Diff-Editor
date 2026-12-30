@@ -1366,6 +1366,19 @@
 .pane-resizer.active::after {
   background: var(--color-accent);
 }
+/* The sidebar variant must stay a full-height overlay on the edge.
+   .pane-resizer (above) and .sidebar-resizer (earlier in the file)
+   have equal specificity, so without this compound rule the later
+   .pane-resizer properties win and the handle collapses to a
+   zero-height in-flow sliver that can't be grabbed. */
+.pane-resizer.sidebar-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: -3px;
+  width: 6px;
+  z-index: 20;
+}
 /* While dragging: lock the cursor and swallow pointer events so the
    diff/textarea under the cursor can't grab the mouse or caret. */
 body.resizing-col,

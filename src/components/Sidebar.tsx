@@ -614,6 +614,12 @@ export default function Sidebar() {
     // In A–Z mode a folder drag does not rearrange anything (the sort
     // owns the order), so no drop zones light up for it.
     const folderLocked = !!dragPath && sortAlpha;
+    // Capturing on pointer-DOWN would retarget the click to the sidebar
+    // and kill row selection, so the capture is taken only here, once
+    // the drag has genuinely started — a plain click never captures.
+    const host =
+      (e.currentTarget as HTMLElement).closest(".sidebar") ??
+      (e.currentTarget as HTMLElement);
     const onMove = (ev: PointerEvent) => {
       if (!started) {
         if (
@@ -622,6 +628,11 @@ export default function Sidebar() {
           return;
         started = true;
         suppressClick.current = true;
+        try {
+          host.setPointerCapture(e.pointerId);
+        } catch {
+          /* capture unsupported — window listeners cover most cases */
+        }
       }
       const d = classifyDrop(
         ev.clientX,
@@ -670,12 +681,23 @@ export default function Sidebar() {
         y: ev.clientY,
       });
     };
-    const onUp = (ev: PointerEvent) => {
+    const cleanup = () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onAbort);
+      window.removeEventListener("blur", onAbort);
       setDrag(null);
       setDropTarget(null);
       setEdgeLine(null);
+    };
+    // pointercancel / blur carry no usable cursor position, so the drag
+    // is cancelled (no reorder, no refile) rather than dropped.
+    const onAbort = () => {
+      cleanup();
+      suppressClick.current = false;
+    };
+    const onUp = (ev: PointerEvent) => {
+      cleanup();
       if (!started) return;
       const d = classifyDrop(
         ev.clientX,
@@ -700,6 +722,10 @@ export default function Sidebar() {
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
+    // pointercancel / blur (Alt-Tab mid-drag) abort the drag, so a lost
+    // release can't strand the ghost / insertion line on screen.
+    window.addEventListener("pointercancel", onAbort);
+    window.addEventListener("blur", onAbort);
   };
 
   const kindIcon = (repo: Repo) => {
@@ -1006,7 +1032,7 @@ export default function Sidebar() {
       <div
         className="pane-resizer sidebar-resizer"
         title="Drag to resize"
-        onMouseDown={(e) =>
+        onPointerDown={(e) =>
           startColResize(e, {
             min: 180,
             max: 480,

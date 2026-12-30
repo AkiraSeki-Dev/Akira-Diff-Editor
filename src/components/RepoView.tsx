@@ -582,7 +582,7 @@ export default function RepoView({ repo }: { repo: Repo }) {
     [historyCommit?.hash]
   );
 
-  const startLeftResize = (e: React.MouseEvent) => {
+  const startLeftResize = (e: React.PointerEvent) => {
     // Parent is .repo-view; keep at least 420px for the diff pane.
     const view = e.currentTarget.parentElement;
     startColResize(e, {
@@ -814,7 +814,7 @@ export default function RepoView({ repo }: { repo: Repo }) {
       <div
         className="pane-resizer edge-resizer main-edge"
         title="Drag to resize"
-        onMouseDown={startLeftResize}
+        onPointerDown={startLeftResize}
       />
     </div>
   );
