@@ -1079,7 +1079,7 @@ function UpdatesTab() {
             e.preventDefault();
             git
               .openUrl(
-                "https://github.com/AkiraSeki-Dev/akira-github-desktop/releases"
+                "https://github.com/AkiraSeki-Dev/Akira-Diff-Editor/releases"
               )
               .catch(() => {});
           }}
