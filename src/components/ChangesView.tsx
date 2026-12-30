@@ -6,7 +6,7 @@ import type { ChangedFile } from "../lib/git";
 import { svn } from "../lib/svn";
 import { isBohemiaFolder, isRhsFolder } from "../lib/folderMarks";
 import { ai, extAiProvider, ticketUrl } from "../lib/ai";
-import { jira, ticketKey, ticketKeys } from "../lib/jira";
+import { jira, keysInText, ticketKey, ticketKeys } from "../lib/jira";
 import type { JiraIssue, JiraLinkedItem, JiraSearchResult } from "../lib/jira";
 import {
   github,
@@ -97,6 +97,24 @@ function verbFor(f: ChangedFile): string {
 }
 
 /**
+ * The Jira key (full or partial) ending at the cursor — "fix lods A4-3|".
+ * null when the token isn't a plausible key prefix (no dash, glued to a
+ * word, or too short to be one).
+ */
+function ticketTokenAt(
+  text: string,
+  sel: number
+): { start: number; token: string } | null {
+  const m = text.slice(0, sel).match(/([A-Za-z][A-Za-z0-9]*-\d*)$/);
+  if (!m) return null;
+  const start = sel - m[1].length;
+  if (start > 0 && /[A-Za-z0-9]/.test(text[start - 1])) return null;
+  const token = m[1].toUpperCase();
+  if (token.length < 3) return null;
+  return { start, token };
+}
+
+/**
  * Left pane of the Changes tab: one flat list of changed files with a
  * commit checkbox per row (GitHub Desktop style — everything is checked
  * by default; right-click → Include/Exclude to change that). Commit
@@ -163,6 +181,10 @@ export default function ChangesView({ repo, onRefresh }: Props) {
   const [jiraPickerOpen, setJiraPickerOpen] = useState(false);
   const [jiraPickerQ, setJiraPickerQ] = useState("");
   const [jiraPickerRes, setJiraPickerRes] = useState<JiraSearchResult[] | null>(null);
+  // Bohemia: Excel-style typeahead — a ticket key (full or partial) at the
+  // cursor position completes from a search, accepted with Tab.
+  const [jiraTaRes, setJiraTaRes] = useState<JiraSearchResult[] | null>(null);
+  const [jiraTaIdx, setJiraTaIdx] = useState(0);
   // RHS: the "fixes #" chip's issue search panel.
   const [ghPickerOpen, setGhPickerOpen] = useState(false);
   const [ghPickerQ, setGhPickerQ] = useState("");
@@ -323,6 +345,71 @@ export default function ChangesView({ repo, onRefresh }: Props) {
     }, 350);
     return () => clearTimeout(t);
   }, [jiraPickerOpen, jiraPickerQ, jiraCreds]);
+
+  // Excel-style typeahead: a key (or prefix) at the textarea cursor
+  // searches Jira; Tab accepts the highlighted hit.
+  const jiraTaReq = useRef(0);
+  useEffect(() => {
+    if (!isBohemia || !jiraCreds) {
+      setJiraTaRes(null);
+      setJiraTaIdx(0);
+      return;
+    }
+    const tok = ticketTokenAt(summary, taSel);
+    if (!tok) {
+      setJiraTaRes(null);
+      setJiraTaIdx(0);
+      return;
+    }
+    const id = ++jiraTaReq.current;
+    const t = setTimeout(() => {
+      jira
+        .search(tok.token)
+        .then((res) => {
+          if (jiraTaReq.current !== id) return;
+          let hits = res.slice(0, 6);
+          // A prefix with digits should match the key itself, not just
+          // tickets whose title fuzzy-matches.
+          if (/\d$/.test(tok.token)) {
+            const f = hits.filter((r) =>
+              r.key.toLowerCase().startsWith(tok.token.toLowerCase())
+            );
+            if (f.length) hits = f;
+          }
+          setJiraTaRes(hits);
+        })
+        .catch(() => {
+          if (jiraTaReq.current === id) setJiraTaRes(null);
+        });
+    }, 300);
+    return () => clearTimeout(t);
+  }, [summary, taSel, isBohemia, jiraCreds]);
+
+  /**
+   * Accept a typeahead hit: the typed token (partial or full key) is
+   * replaced with the ticket's full Jira browse URL.
+   */
+  const acceptTaKey = (key: string) => {
+    const tok = ticketTokenAt(summary, taSel);
+    if (!tok) return;
+    setJiraTaRes(null);
+    setJiraTaIdx(0);
+    const url = ticketUrl(key);
+    const next = summary.slice(0, tok.start) + url + " " + summary.slice(taSel);
+    const pos = tok.start + url.length + 1;
+    setSummary(next);
+    setSummaryTouched(true);
+    // Synchronous (not in the rAF below) so the typeahead effect sees the
+    // new cursor and closes instead of re-searching a stale prefix.
+    setTaSel(pos);
+    requestAnimationFrame(() => {
+      const ta = summaryRef.current;
+      if (ta) {
+        ta.focus();
+        ta.setSelectionRange(pos, pos);
+      }
+    });
+  };
 
   // Once a ticket resolves, pull its linked work items — the sub-assets
   // (Config phases, Audio, Art…) and bugs it's tied to, like Jira's
@@ -1177,7 +1264,7 @@ export default function ChangesView({ repo, onRefresh }: Props) {
           <textarea
             className={isRhs ? "commit-summary commit-summary-rhs" : "commit-summary"}
             rows={isRhs ? 6 : 3}
-            ref={isRhs ? summaryRef : undefined}
+            ref={summaryRef}
             value={summary}
             onChange={(e) => {
               setSummary(e.target.value);
@@ -1187,6 +1274,24 @@ export default function ChangesView({ repo, onRefresh }: Props) {
             onSelect={(e) =>
               setTaSel(e.currentTarget.selectionEnd ?? 0)
             }
+            onKeyDown={(e) => {
+              // Excel-style: Tab completes the highlighted ticket key.
+              if (isBohemia && jiraTaRes !== null && jiraTaRes.length > 0) {
+                if (e.key === "Tab") {
+                  e.preventDefault();
+                  acceptTaKey(jiraTaRes[jiraTaIdx].key);
+                } else if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  setJiraTaIdx((i) => Math.min(i + 1, jiraTaRes.length - 1));
+                } else if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  setJiraTaIdx((i) => Math.max(i - 1, 0));
+                } else if (e.key === "Escape") {
+                  setJiraTaRes(null);
+                  setJiraTaIdx(0);
+                }
+              }
+            }}
             disabled={
               // SVN's single line IS the commit log — always editable;
               // git locks to the auto text until the user touches it.
@@ -1198,6 +1303,54 @@ export default function ChangesView({ repo, onRefresh }: Props) {
                 : "Summary (required)"
             }
           />
+          {/* Bohemia: ticket-key typeahead (Tab to complete). */}
+          {isBohemia && jiraTaRes !== null && (
+            <div className="linked-box jira-typeahead">
+              <div className="linked-list">
+                {jiraTaRes.length === 0 ? (
+                  <div className="linked-hint">no tickets with this key</div>
+                ) : (
+                  jiraTaRes.map((r, i) => (
+                    <div
+                      key={r.key}
+                      className={`linked-row${
+                        i === jiraTaIdx ? " linked-row-sel" : ""
+                      }`}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        acceptTaKey(r.key);
+                      }}
+                    >
+                      <span className="linked-key">{r.key}</span>
+                      <span className="linked-sum">{r.summary}</span>
+                    </div>
+                  ))
+                )}
+              </div>
+              <div className="linked-hint">
+                Tab to fill in the Jira link · ↑↓ to choose · Esc to
+                dismiss
+              </div>
+            </div>
+          )}
+          {/* Tickets found in the message text — click to open in Jira. */}
+          {keysInText(summary).length > 0 && (
+            <div className="jira-chips">
+              {keysInText(summary).map((k) => (
+                <button
+                  key={k}
+                  className="jira-chip"
+                  onClick={() =>
+                    git
+                      .openUrl(ticketUrl(k))
+                      .catch(() => showToast(`Could not open ${k}`))
+                  }
+                >
+                  {k} ↗
+                </button>
+              ))}
+            </div>
+          )}
           {/* Bohemia: Jira ticket search panel (from the chip). */}
           {isBohemia && jiraPickerOpen && (
             <div className="linked-box">
@@ -1603,23 +1756,29 @@ export default function ChangesView({ repo, onRefresh }: Props) {
               >
                 Open in File Explorer
               </button>
-              {isSvn && (
-                <button
-                  className="ctx-menu-item"
-                  onClick={() => {
-                    const f = ctxMenu.file;
-                    setCtxMenu(null);
-                    svn
-                      .showLog(diskPath(f))
-                      .then(() => showToast("Opened in TortoiseSVN"))
-                      .catch((e) =>
-                        showToast(`Show log: ${String(e)}`)
-                      );
-                  }}
-                >
-                  Show log
-                </button>
-              )}
+              {isSvn &&
+                ([
+                  ["log", "Show log"],
+                  ["diff", "SVN Diff"],
+                  ["blame", "Blame"],
+                ] as [string, string][]).map(([cmd, label]) => (
+                  <button
+                    key={cmd}
+                    className="ctx-menu-item"
+                    onClick={() => {
+                      const f = ctxMenu.file;
+                      setCtxMenu(null);
+                      svn
+                        .tortoise(cmd, diskPath(f))
+                        .then(() => showToast("Opened in TortoiseSVN"))
+                        .catch((e) =>
+                          showToast(`${label}: ${String(e)}`)
+                        );
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
               <div className="ctx-menu-sep" />
             </>
           )}

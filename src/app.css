@@ -1088,6 +1088,18 @@
 .linked-row:hover {
   background: var(--color-surface);
 }
+/* Typeahead (Tab-to-complete) highlighted row — keyboard-driven. */
+.linked-row-sel,
+.linked-row-sel:hover {
+  background: var(--color-surface);
+  outline: 1px solid var(--color-accent);
+}
+/* The key-typeahead dropdown hugs the textarea and lists at most a
+   few rows — no scrolling. */
+.jira-typeahead .linked-list {
+  max-height: 132px;
+  overflow-y: auto;
+}
 .linked-rel {
   flex: 0 0 96px;
   font-size: 11px;
@@ -1747,6 +1759,43 @@ body.resizing-col * {
   color: var(--color-text-info, #4c9aff);
   background: color-mix(in srgb, var(--color-text-info, #4c9aff) 15%, transparent);
   vertical-align: 1px;
+}
+/* Jira ticket keys found in commit/log messages — click opens the ticket. */
+.hist-jira {
+  display: inline-block;
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+  font-weight: 500;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  color: var(--color-text-info, #4c9aff);
+  border: 1px solid color-mix(in srgb, var(--color-text-info, #4c9aff) 40%, transparent);
+  cursor: pointer;
+  vertical-align: 1px;
+  transition: background 0.12s ease;
+}
+.hist-jira:hover {
+  background: color-mix(in srgb, var(--color-text-info, #4c9aff) 15%, transparent);
+}
+.jira-chips {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.jira-chip {
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  color: var(--color-text-info, #4c9aff);
+  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--color-text-info, #4c9aff) 40%, transparent);
+  border-radius: 999px;
+  padding: 2px 8px;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+.jira-chip:hover {
+  background: color-mix(in srgb, var(--color-text-info, #4c9aff) 15%, transparent);
 }
 
 

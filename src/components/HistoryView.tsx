@@ -3,6 +3,8 @@ import type { Repo } from "../store/useAppStore";
 import { useAppStore } from "../store/useAppStore";
 import { git } from "../lib/git";
 import { svn } from "../lib/svn";
+import { keysInText } from "../lib/jira";
+import { ticketUrl } from "../lib/ai";
 import type { Commit, TagInfo } from "../lib/git";
 import { startColResize } from "../lib/resize";
 import PromptDialog from "./PromptDialog";
@@ -395,6 +397,19 @@ export default function HistoryView({ repo, onRefresh }: Props) {
                       {c.author} · {c.date.slice(0, 10)} · {c.shortHash}
                     </>
                   )}
+                  {keysInText(c.message).map((k) => (
+                    <span
+                      key={k}
+                      className="hist-jira"
+                      title={`Open ${k} in Jira`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        git.openUrl(ticketUrl(k)).catch(() => {});
+                      }}
+                    >
+                      {k}
+                    </span>
+                  ))}
                 </span>
               </button>
             ))

@@ -285,7 +285,21 @@ fn search_sync(query: &str) -> Result<Vec<JiraSearchResult>, String> {
         .chars()
         .filter(|c| *c != '"' && *c != '\\')
         .collect();
-    let jql = format!("summary ~ \"{}\" ORDER BY updated DESC", cleaned);
+    // A key (or key prefix like "A4-34") only ever matches via the issue
+    // key — `text ~` covers keys with prefix matching. Anything else is
+    // a title search over summaries, as before.
+    let looks_like_key = {
+        let b = cleaned.as_bytes();
+        b.first().is_some_and(|c| c.is_ascii_alphabetic())
+            && b.iter().any(|c| *c == b'-')
+            && cleaned
+                .split('-')
+                .last()
+                .is_some_and(|d| d.is_empty() || d.chars().all(|c| c.is_ascii_digit()))
+            && cleaned.matches('-').count() == 1
+    };
+    let field = if looks_like_key { "text" } else { "summary" };
+    let jql = format!("{field} ~ \"{}\" ORDER BY updated DESC", cleaned);
     // /search was removed by Atlassian (410 Gone) — the JQL variant
     // replaced it; same request body.
     let url = format!("{API}/search/jql");

@@ -204,7 +204,7 @@ pub fn run() {
             svn::svn_apply_patch,
             svn::svn_relocate,
             svn::svn_branch,
-            svn::svn_show_log,
+            svn::svn_tortoise,
             difffiles::diff_files,
             ai::ai_key_status,
             ai::ai_key_set,

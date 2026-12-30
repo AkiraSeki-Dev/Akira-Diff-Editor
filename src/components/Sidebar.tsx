@@ -15,6 +15,7 @@ import {
 } from "../store/useAppStore";
 import { git } from "../lib/git";
 import { svn } from "../lib/svn";
+import { isBohemiaFolder } from "../lib/folderMarks";
 import { startColResize } from "../lib/resize";
 import PromptDialog from "./PromptDialog";
 
@@ -1229,19 +1230,34 @@ export default function Sidebar() {
           {ctxRepo.repo.kind === "svn" && (
             <>
               <div className="ctx-menu-sep" />
-              <button
-                className="ctx-menu-item"
-                onClick={() => {
-                  const r = ctxRepo.repo;
-                  setCtxRepo(null);
-                  svn
-                    .showLog(r.path)
-                    .then(() => showToast("Opened in TortoiseSVN"))
-                    .catch((e) => showToast(`Show log: ${String(e)}`));
-                }}
-              >
-                Show log
-              </button>
+              {[
+                ["log", "Show log"],
+                // Bohemia content commits go through the app's commit flow
+                // (Engine sync / [Forced] tagging) — never TortoiseSVN.
+                ...(isBohemiaFolder(ctxRepo.repo.category, folderMarks)
+                  ? []
+                  : ([["commit", "Commit…"]] as [string, string][])),
+                ["update", "Update…"],
+                ["repostatus", "Check for modifications"],
+                ["cleanup", "Cleanup…"],
+                ["repobrowser", "Repo browser"],
+                ["revisiongraph", "Revision graph"],
+              ].map(([cmd, label]) => (
+                <button
+                  key={cmd}
+                  className="ctx-menu-item"
+                  onClick={() => {
+                    const r = ctxRepo.repo;
+                    setCtxRepo(null);
+                    svn
+                      .tortoise(cmd, r.path)
+                      .then(() => showToast("Opened in TortoiseSVN"))
+                      .catch((e) => showToast(`${label}: ${String(e)}`));
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
             </>
           )}
           <div className="ctx-menu-sep" />

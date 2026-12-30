@@ -45,6 +45,18 @@ export function ticketKeys(raw: string): string[] {
 }
 
 /**
+ * Every Jira key anywhere in free text (commit messages, log messages) —
+ * punctuation like "A4-34955." or "(TTC-43)" doesn't stop the match.
+ */
+export function keysInText(text: string): string[] {
+  const out: string[] = [];
+  for (const m of text.matchAll(/\b([A-Z][A-Z0-9]+-\d+)\b/g)) {
+    if (!out.includes(m[1])) out.push(m[1]);
+  }
+  return out;
+}
+
+/**
  * Jira Cloud (jiracloud-bistudio) access. The Atlassian email + API token
  * live in the Windows Credential Manager (the webview only ever sees a
  * set/not-set flag). `issue` fetches a ticket's summary + description so

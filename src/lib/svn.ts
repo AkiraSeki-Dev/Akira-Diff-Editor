@@ -39,8 +39,11 @@ export const svn = {
     invoke<string>("svn_commit", { repo, paths, message }),
   log: (repo: string, limit = 50) =>
     invoke<Commit[]>("svn_log", { repo, limit }),
-  /** Open the repo in TortoiseSVN's own Log Messages dialog. */
-  showLog: (repo: string) => invoke<void>("svn_show_log", { repo }),
+  /** Open a TortoiseSVN dialog for a repo or file: log, commit, update,
+      cleanup, repostatus, repobrowser, revisiongraph, diff, blame,
+      revert, lock, unlock. */
+  tortoise: (command: string, path: string) =>
+    invoke<void>("svn_tortoise", { command, path }),
   revisionFiles: (repo: string, rev: string) =>
     invoke<CommitFile[]>("svn_revision_files", { repo, rev }),
   revisionFileDiff: (repo: string, rev: string, path: string) =>

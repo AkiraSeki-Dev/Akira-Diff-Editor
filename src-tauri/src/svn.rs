@@ -328,15 +328,24 @@ fn svn_log_sync(repo: String, limit: u32) -> Result<Vec<Commit>, String> {
     Ok(commits)
 }
 
-/// Open the working copy in TortoiseSVN's own Log Messages dialog
-/// (`TortoiseProc /command:log`) — the full external tool, not an
-/// in-app view.
+/// Launch a TortoiseSVN dialog for a repo or file
+/// (`TortoiseProc /command:<command> /path:"<path>"`). The external
+/// tool does the work — the same mechanism Explorer's context menu uses.
 #[tauri::command]
-pub(crate) async fn svn_show_log(repo: String) -> Result<(), String> {
-    crate::git::block(move || svn_show_log_sync(repo)).await
+pub(crate) async fn svn_tortoise(command: String, path: String) -> Result<(), String> {
+    crate::git::block(move || svn_tortoise_sync(command, path)).await
 }
 
-fn svn_show_log_sync(repo: String) -> Result<(), String> {
+fn svn_tortoise_sync(command: String, path: String) -> Result<(), String> {
+    // Allowlist — only the dialogs the app's menus expose.
+    const ALLOWED: &[&str] = &[
+        "log", "commit", "update", "cleanup", "repostatus", "repobrowser",
+        "revisiongraph", "diff", "blame", "revert", "lock", "unlock",
+    ];
+    let command = command.trim();
+    if !ALLOWED.contains(&command) {
+        return Err("unsupported TortoiseSVN command".into());
+    }
     let dirs = [
         std::env::var("ProgramFiles").unwrap_or_else(|_| "C:\\Program Files".into()),
         std::env::var("ProgramFiles(x86)").unwrap_or_else(|_| "C:\\Program Files (x86)".into()),
@@ -350,12 +359,11 @@ fn svn_show_log_sync(repo: String) -> Result<(), String> {
     // TortoiseProc needs the /path: token with plain quotes around the
     // value (its parser breaks on Rust's backslash-escaped quotes and on
     // unquoted values with spaces). ShellExecuteW passes the parameter
-    // string through verbatim — the same mechanism Explorer's own
-    // context menu uses — and never pops a console window.
+    // string through verbatim and never pops a console window.
     use windows::core::HSTRING;
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-    let params = format!("/command:log /path:\"{repo}\"");
+    let params = format!("/command:{command} /path:\"{path}\"");
     let inst = unsafe {
         ShellExecuteW(
             None,
