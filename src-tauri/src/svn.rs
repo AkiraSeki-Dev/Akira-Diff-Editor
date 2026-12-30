@@ -347,20 +347,29 @@ fn svn_show_log_sync(repo: String) -> Result<(), String> {
         .find(|p| std::path::Path::new(p).exists())
         .ok_or("TortoiseSVN not found — is it installed?".to_string())?;
 
-    // TortoiseProc needs the /path: token, and its parser only accepts
-    // plain quotes around the value — backslash-escaped quotes (what
-    // Rust's default argument escaping produces) and unquoted values
-    // both break on paths with spaces. So launch through a tiny .bat
-    // that carries the exact command line, quoted like Explorer's own.
-    let bat = std::env::temp_dir().join("akira-tsvn-log.bat");
-    std::fs::write(
-        &bat,
-        format!("@echo off\r\n\"{exe}\" /command:log /path:\"{repo}\"\r\n"),
-    )
-    .map_err(|e| format!("failed to write TortoiseSVN launcher: {e}"))?;
-    std::process::Command::new(&bat)
-        .spawn()
-        .map_err(|e| format!("failed to open TortoiseSVN: {e}"))?;
+    // TortoiseProc needs the /path: token with plain quotes around the
+    // value (its parser breaks on Rust's backslash-escaped quotes and on
+    // unquoted values with spaces). ShellExecuteW passes the parameter
+    // string through verbatim — the same mechanism Explorer's own
+    // context menu uses — and never pops a console window.
+    use windows::core::HSTRING;
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    let params = format!("/command:log /path:\"{repo}\"");
+    let inst = unsafe {
+        ShellExecuteW(
+            None,
+            &HSTRING::from("open"),
+            &HSTRING::from(exe.as_str()),
+            &HSTRING::from(params.as_str()),
+            &HSTRING::from(""),
+            SW_SHOWNORMAL,
+        )
+    };
+    // SE_ERR_* failure codes come back as the pointer values 1..=32.
+    if (inst.0 as usize) <= 32 {
+        return Err("failed to open TortoiseSVN".into());
+    }
     Ok(())
 }
 
