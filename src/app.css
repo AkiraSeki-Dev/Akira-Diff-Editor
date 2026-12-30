@@ -182,12 +182,16 @@
   color: var(--color-accent);
   border-color: var(--color-accent);
 }
-/* Free-mode drag: insertion line above/below the target folder header. */
-.repo-group-header.drop-edge-before {
-  box-shadow: 0 -2px 0 0 var(--color-accent);
-}
-.repo-group-header.drop-edge-after {
-  box-shadow: 0 2px 0 0 var(--color-accent);
+/* Free-mode drag: insertion line at the target folder block's edge.
+   Fixed-positioned above the drag ghost (z 1000) so it's always visible. */
+/* Sits below the drag ghost (z 1000) so the pill stays solid in front. */
+.drop-edge-line {
+  position: fixed;
+  z-index: 999;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--color-accent);
+  pointer-events: none;
 }
 
 .repo-list {

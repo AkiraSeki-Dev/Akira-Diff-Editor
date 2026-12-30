@@ -206,9 +206,15 @@ export default function Sidebar() {
     const refile = (p: string) =>
       p === oldPath ? newPath : newPath + p.slice(oldPath.length);
     setNamedFolders((prev) => {
-      const next = prev.map((f) =>
-        f === oldPath || f.startsWith(oldPath + "/") ? refile(f) : f
-      );
+      // Dedupe: renaming onto an existing folder (or one that matches a
+      // repo category) can produce duplicate entries.
+      const next = [
+        ...new Set(
+          prev.map((f) =>
+            f === oldPath || f.startsWith(oldPath + "/") ? refile(f) : f
+          )
+        ),
+      ];
       saveFolders(next);
       return next;
     });
@@ -256,7 +262,9 @@ export default function Sidebar() {
         updateRepo(r.id, { category: refile(r.category) });
   };
   // Reorder (free mode): place folder `path` immediately before/after
-  // folder `target`, adopting the target's parent.
+  // folder `target`, adopting the target's parent. Operates on the FULL
+  // folder list (explicitly created + derived from repo categories), so
+  // it works even when a folder was never explicitly created.
   const reorderFolder = (path: string, target: string, before: boolean) => {
     if (path === target || target.startsWith(path + "/")) return;
     const seg = path.slice(path.lastIndexOf("/") + 1);
@@ -264,31 +272,72 @@ export default function Sidebar() {
       ? target.slice(0, target.lastIndexOf("/"))
       : "";
     const newPath = tParent ? `${tParent}/${seg}` : seg;
+    if (newPath === target) return;
     const refile = (p: string) =>
       p === path ? newPath : newPath + p.slice(path.length);
     setNamedFolders((prev) => {
-      const refilled = prev.map((f) =>
+      // Base = the current visual order: explicit folders first, then
+      // folders derived from repo categories (repo order). Rebuilding
+      // from a Set would silently shuffle the derived folders.
+      const base: string[] = [...prev];
+      for (const r of repos)
+        if (r.category && !base.includes(r.category))
+          base.push(r.category);
+      const refilled = base.map((f) =>
         f === path || f.startsWith(path + "/") ? refile(f) : f
       );
-      let moved = newPath;
-      const idx = refilled.indexOf(newPath);
-      if (idx !== -1) [moved] = refilled.splice(idx, 1);
-      const tIdx = refilled.indexOf(target);
-      if (tIdx === -1) return prev;
-      refilled.splice(before ? tIdx : tIdx + 1, 0, moved);
-      saveFolders(refilled);
-      return refilled;
+      // The dragged folder's whole subtree stays together, in order.
+      // If the folder itself isn't an explicit entry (an "implicit"
+      // folder, shown only because repos are filed in subfolders), add
+      // its own path — without it the folder's display rank stays 0 and
+      // the move is invisible.
+      const hasSelf = refilled.some((f) => f === newPath);
+      const moved = hasSelf
+        ? refilled.filter(
+            (f) => f === newPath || f.startsWith(newPath + "/")
+          )
+        : [
+            newPath,
+            ...refilled.filter((f) => f.startsWith(newPath + "/")),
+          ];
+      const rest = refilled.filter(
+        (f) => f !== newPath && !f.startsWith(newPath + "/")
+      );
+      // `target` may be an implicit folder (shown in the tree, but no
+      // repo is filed directly in it — only in subfolders). Then anchor
+      // to its subtree: before its first member / after its last.
+      let at: number;
+      const tIdx = rest.indexOf(target);
+      if (tIdx !== -1) {
+        at = before ? tIdx : tIdx + 1;
+      } else {
+        const members = rest
+          .map((f, i) => (f.startsWith(target + "/") ? i : -1))
+          .filter((i) => i !== -1);
+        if (members.length === 0) return prev;
+        at = before ? members[0] : members[members.length - 1] + 1;
+      }
+      const next = [
+        ...rest.slice(0, at),
+        ...moved,
+        ...rest.slice(at),
+      ];
+      saveFolders(next);
+      return next;
     });
     if (newPath !== path)
       for (const r of repos)
         if (r.category === path || r.category?.startsWith(path + "/"))
           updateRepo(r.id, { category: refile(r.category) });
   };
-  // Insertion edge while dragging a folder in free mode: the target
-  // folder's path and which half of its header the cursor is on.
-  const [dropEdge, setDropEdge] = useState<{
-    path: string;
-    before: boolean;
+  // Insertion line while dragging a folder in free mode: the target
+  // block's edge in viewport coords (top = "before", bottom = "after").
+  // Rendered as a fixed element above the drag ghost, so it's never
+  // hidden behind it or clipped by the list's scroll container.
+  const [edgeLine, setEdgeLine] = useState<{
+    top: number;
+    left: number;
+    width: number;
   } | null>(null);
   // Folder currently under a dragged repo ("" = the loose area).
   const [dropTarget, setDropTarget] = useState<string | null>(null);
@@ -466,22 +515,71 @@ export default function Sidebar() {
   // header (insert before/after); "nest" = over a folder body (repos move
   // in, folders nest); "loose" = the loose area; "none" = outside the
   // sidebar (cancel). Reordering only applies in free mode.
-  const classifyDrop = (x: number, y: number, canReorder: boolean) => {
+  const classifyDrop = (
+    x: number,
+    y: number,
+    canReorder: boolean,
+    dragPath?: string
+  ) => {
     const el = document.elementFromPoint(x, y);
     if (!el) return { kind: "none" as const };
-    const header = el.closest(".repo-group-header") as HTMLElement | null;
-    if (canReorder && header) {
-      const g = header.closest("[data-sb-group]") as HTMLElement | null;
-      const path = g?.dataset.sbGroup;
-      if (path) {
-        const r = header.getBoundingClientRect();
-        return {
-          kind: "edge" as const,
-          path,
-          before: y < r.top + r.height / 2,
-        };
+    if (canReorder) {
+      // Folder drag in free mode: the WHOLE target folder block is the
+      // drop zone. Top part = insert before, middle (its contents) =
+      // nest inside, bottom part = insert after. A collapsed/short
+      // block has no room for a nest zone — just top half / bottom half.
+      const g = el.closest("[data-sb-group]") as HTMLElement | null;
+      if (g) {
+        const path = g.dataset.sbGroup;
+        // The dragged folder's own block is not a valid target.
+        if (path && path !== dragPath) {
+          const r = g.getBoundingClientRect();
+          if (r.height < 56) {
+            const h = g.querySelector<HTMLElement>(":scope > .repo-group-header");
+            const hr = h ? h.getBoundingClientRect() : r;
+            return {
+              kind: "edge" as const,
+              path,
+              before: y < hr.top + hr.height / 2,
+            };
+          }
+          if (y < r.top + r.height * 0.35)
+            return { kind: "edge" as const, path, before: true };
+          if (y > r.bottom - r.height * 0.35)
+            return { kind: "edge" as const, path, before: false };
+          return { kind: "nest" as const, path };
+        }
       }
+      // Anywhere else in the sidebar (logo row, label row, gaps, the
+      // loose area, below the list): insert at top level by vertical
+      // position relative to the top-level folder headers — above the
+      // first header means "to the very top".
+      if (el.closest(".sidebar")) {
+        const tops = Array.from(
+          document.querySelectorAll<HTMLElement>(
+            ".repo-list > [data-sb-group] > .repo-group-header"
+          )
+        ).map((h) => {
+          const hr = h.getBoundingClientRect();
+          return {
+            path: (h.closest("[data-sb-group]") as HTMLElement).dataset
+              .sbGroup as string,
+            mid: hr.top + hr.height / 2,
+          };
+        });
+        if (tops.length > 0) {
+          const hit = tops.find((t) => y < t.mid);
+          return {
+            kind: "edge" as const,
+            path: (hit ?? tops[tops.length - 1]).path,
+            before: hit ? true : false,
+          };
+        }
+        return { kind: "loose" as const };
+      }
+      return { kind: "none" as const };
     }
+    // Repo drag (or a folder drag locked by A–Z mode): drop zones only.
     const g = el.closest("[data-sb-group]");
     if (g)
       return {
@@ -509,7 +607,13 @@ export default function Sidebar() {
     let started = false;
     let lastTarget: string | null = null;
     let lastEdge: string | null = null;
-    const canReorder = id.startsWith("folder:") && !sortAlpha;
+    const dragPath = id.startsWith("folder:")
+      ? id.slice("folder:".length)
+      : undefined;
+    const canReorder = !!dragPath && !sortAlpha;
+    // In A–Z mode a folder drag does not rearrange anything (the sort
+    // owns the order), so no drop zones light up for it.
+    const folderLocked = !!dragPath && sortAlpha;
     const onMove = (ev: PointerEvent) => {
       if (!started) {
         if (
@@ -519,8 +623,19 @@ export default function Sidebar() {
         started = true;
         suppressClick.current = true;
       }
-      const d = classifyDrop(ev.clientX, ev.clientY, canReorder);
-      const t = d.kind === "nest" ? d.path : d.kind === "loose" ? "" : null;
+      const d = classifyDrop(
+        ev.clientX,
+        ev.clientY,
+        canReorder,
+        dragPath
+      );
+      const t = folderLocked
+        ? null
+        : d.kind === "nest"
+        ? d.path
+        : d.kind === "loose"
+        ? ""
+        : null;
       if (t !== lastTarget) {
         lastTarget = t;
         setDropTarget(t);
@@ -528,9 +643,23 @@ export default function Sidebar() {
       const edgeKey = d.kind === "edge" ? `${d.path}:${d.before}` : null;
       if (edgeKey !== lastEdge) {
         lastEdge = edgeKey;
-        setDropEdge(
-          d.kind === "edge" ? { path: d.path, before: d.before } : null
-        );
+        if (d.kind === "edge") {
+          const target = Array.from(
+            document.querySelectorAll<HTMLElement>("[data-sb-group]")
+          ).find((n) => n.dataset.sbGroup === d.path);
+          const r = target?.getBoundingClientRect();
+          setEdgeLine(
+            r
+              ? {
+                  top: d.before ? r.top : r.bottom,
+                  left: r.left,
+                  width: r.width,
+                }
+              : null
+          );
+        } else {
+          setEdgeLine(null);
+        }
       }
       setDrag({
         id,
@@ -546,12 +675,17 @@ export default function Sidebar() {
       window.removeEventListener("pointerup", onUp);
       setDrag(null);
       setDropTarget(null);
-      setDropEdge(null);
+      setEdgeLine(null);
       if (!started) return;
-      const d = classifyDrop(ev.clientX, ev.clientY, canReorder);
+      const d = classifyDrop(
+        ev.clientX,
+        ev.clientY,
+        canReorder,
+        dragPath
+      );
       if (d.kind === "edge") {
         reorderFolder(id.slice("folder:".length), d.path, d.before);
-      } else if (d.kind !== "none") {
+      } else if (d.kind !== "none" && !folderLocked) {
         const t = d.kind === "loose" ? "" : d.path;
         if (id.startsWith("folder:")) {
           moveFolder(id.slice("folder:".length), t);
@@ -742,15 +876,9 @@ export default function Sidebar() {
       }`}
     >
       <div
-        className={`repo-group-header${
-          dropEdge?.path === node.path
-            ? dropEdge.before
-              ? " drop-edge-before"
-              : " drop-edge-after"
-            : ""
-        }`}
+        className="repo-group-header"
         style={{ paddingLeft: 10 + depth * 12 }}
-        title="Collapse / expand · drag the header to reorder · drop lower to nest inside"
+        title="Collapse / expand · drag to reorder (top = before, bottom = after, middle = nest inside)"
         onPointerDown={(e) =>
           startDrag(e, "folder:" + node.path, `≡ ${node.name}`)
         }
@@ -1303,6 +1431,16 @@ export default function Sidebar() {
         >
           <span className="repo-item-label">{drag.label}</span>
         </div>
+      )}
+      {edgeLine && (
+        <div
+          className="drop-edge-line"
+          style={{
+            top: edgeLine.top - 1,
+            left: edgeLine.left,
+            width: edgeLine.width,
+          }}
+        />
       )}
     </aside>
   );
