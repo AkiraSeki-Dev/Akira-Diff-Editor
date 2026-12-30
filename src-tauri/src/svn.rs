@@ -328,6 +328,42 @@ fn svn_log_sync(repo: String, limit: u32) -> Result<Vec<Commit>, String> {
     Ok(commits)
 }
 
+/// Open the working copy in TortoiseSVN's own Log Messages dialog
+/// (`TortoiseProc /command:log`) — the full external tool, not an
+/// in-app view.
+#[tauri::command]
+pub(crate) async fn svn_show_log(repo: String) -> Result<(), String> {
+    crate::git::block(move || svn_show_log_sync(repo)).await
+}
+
+fn svn_show_log_sync(repo: String) -> Result<(), String> {
+    let dirs = [
+        std::env::var("ProgramFiles").unwrap_or_else(|_| "C:\\Program Files".into()),
+        std::env::var("ProgramFiles(x86)").unwrap_or_else(|_| "C:\\Program Files (x86)".into()),
+    ];
+    let exe = dirs
+        .iter()
+        .map(|d| format!("{d}\\TortoiseSVN\\bin\\TortoiseProc.exe"))
+        .find(|p| std::path::Path::new(p).exists())
+        .ok_or("TortoiseSVN not found — is it installed?".to_string())?;
+
+    // TortoiseProc needs the /path: token, and its parser only accepts
+    // plain quotes around the value — backslash-escaped quotes (what
+    // Rust's default argument escaping produces) and unquoted values
+    // both break on paths with spaces. So launch through a tiny .bat
+    // that carries the exact command line, quoted like Explorer's own.
+    let bat = std::env::temp_dir().join("akira-tsvn-log.bat");
+    std::fs::write(
+        &bat,
+        format!("@echo off\r\n\"{exe}\" /command:log /path:\"{repo}\"\r\n"),
+    )
+    .map_err(|e| format!("failed to write TortoiseSVN launcher: {e}"))?;
+    std::process::Command::new(&bat)
+        .spawn()
+        .map_err(|e| format!("failed to open TortoiseSVN: {e}"))?;
+    Ok(())
+}
+
 /// Files changed in one revision ("Added trunk/x" style summary).
 #[tauri::command]
 pub(crate) async fn svn_revision_files(

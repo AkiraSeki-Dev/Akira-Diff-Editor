@@ -140,7 +140,6 @@ export default function Sidebar() {
   const sidebarWidth = useAppStore((s) => s.sidebarWidth);
   const setSidebarWidth = useAppStore((s) => s.setSidebarWidth);
   const showToast = useAppStore((s) => s.showToast);
-  const setTab = useAppStore((s) => s.setTab);
   const dirtyRepos = useAppStore((s) => s.dirtyRepos);
   const setRepoDirty = useAppStore((s) => s.setRepoDirty);
   const cloningName = useAppStore((s) => s.cloningName);
@@ -1233,9 +1232,12 @@ export default function Sidebar() {
               <button
                 className="ctx-menu-item"
                 onClick={() => {
-                  selectRepo(ctxRepo.repo.id);
-                  setTab("history");
+                  const r = ctxRepo.repo;
                   setCtxRepo(null);
+                  svn
+                    .showLog(r.path)
+                    .then(() => showToast("Opened in TortoiseSVN"))
+                    .catch((e) => showToast(`Show log: ${String(e)}`));
                 }}
               >
                 Show log
@@ -1382,6 +1384,7 @@ export default function Sidebar() {
           onClose={() => setRenameFolder(null)}
         />
       )}
+
 
       {newSubFolderFor && (
         <PromptDialog

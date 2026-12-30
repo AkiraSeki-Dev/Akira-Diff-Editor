@@ -1603,6 +1603,23 @@ export default function ChangesView({ repo, onRefresh }: Props) {
               >
                 Open in File Explorer
               </button>
+              {isSvn && (
+                <button
+                  className="ctx-menu-item"
+                  onClick={() => {
+                    const f = ctxMenu.file;
+                    setCtxMenu(null);
+                    svn
+                      .showLog(diskPath(f))
+                      .then(() => showToast("Opened in TortoiseSVN"))
+                      .catch((e) =>
+                        showToast(`Show log: ${String(e)}`)
+                      );
+                  }}
+                >
+                  Show log
+                </button>
+              )}
               <div className="ctx-menu-sep" />
             </>
           )}
