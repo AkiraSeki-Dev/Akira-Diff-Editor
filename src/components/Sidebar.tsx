@@ -1015,7 +1015,11 @@ export default function Sidebar() {
           })
         }
       />
-      <div className="sidebar-brand">
+      <div
+        className="sidebar-brand"
+        title="Go to home"
+        onClick={() => selectRepo(null)}
+      >
         <img src={wordmark} alt="AKIRA" className="brand-wordmark" />
         <span className="brand-tag">GITHUB DESKTOP</span>
       </div>

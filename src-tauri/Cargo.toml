@@ -1,6 +1,6 @@
 [package]
 name = "akira-github-desktop"
-version = "0.1.5"
+version = "0.1.6"
 description = "AKIRA Github Desktop"
 authors = ["Akira Seki"]
 edition = "2021"
