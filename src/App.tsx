@@ -1,13 +1,16 @@
 import { useEffect } from "react";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   isPermissionGranted,
   requestPermission,
   sendNotification,
 } from "@tauri-apps/plugin-notification";
-import { useAppStore } from "./store/useAppStore";
+import { useAppStore, baseName } from "./store/useAppStore";
 import { deriveTheme } from "./lib/color";
 import { setHideToTray } from "./lib/app";
+import { git } from "./lib/git";
+import { svn } from "./lib/svn";
 import Sidebar from "./components/Sidebar";
 import Welcome from "./components/Welcome";
 import RepoView from "./components/RepoView";
@@ -37,6 +40,53 @@ export default function App() {
       15 * 60 * 1000
     );
     return () => clearInterval(id);
+  }, []);
+
+  // Drag folders from Explorer onto the window to register them as
+  // repositories (git first, then SVN — same resolution as the Open
+  // button). Duplicates and non-repos are skipped with a summary.
+  useEffect(() => {
+    const un = getCurrentWindow().onDragDropEvent((e) => {
+      void (async () => {
+      if (e.payload.type !== "drop") return;
+      let added = 0;
+      let skipped = 0;
+      const notRepos: string[] = [];
+      for (const p of e.payload.paths) {
+        try {
+          let top: string;
+          let kind: "git" | "svn" = "git";
+          try {
+            top = await git.open(p);
+          } catch {
+            top = await svn.open(p);
+            kind = "svn";
+          }
+          const st = useAppStore.getState();
+          if (st.repos.some((r) => r.id === top)) {
+            skipped++;
+            continue;
+          }
+          st.addRepo({ id: top, name: baseName(top), path: top, kind });
+          added++;
+        } catch {
+          notRepos.push(p);
+        }
+      }
+      if (added + skipped + notRepos.length === 0) return;
+      const parts: string[] = [];
+      if (added) parts.push(`${added} added`);
+      if (skipped) parts.push(`${skipped} already present`);
+      if (notRepos.length)
+        parts.push(
+          `${notRepos.length} not a repository (${notRepos[0].split("\\").pop()})`
+        );
+      useAppStore.getState().showToast(`Dropped: ${parts.join(", ")}`);
+      })();
+    });
+    return () => {
+      void un.then((f) => f());
+    };
   }, []);
 
   // Live git progress (clone/pull) streamed from the backend.
