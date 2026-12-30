@@ -433,6 +433,7 @@ export default function Sidebar() {
   const anchorRef = useRef<string | null>(null);
   const openBulkAliasDialog = useAppStore((s) => s.openBulkAliasDialog);
   const [pulling, setPulling] = useState(false);
+  const [fetching, setFetching] = useState(false);
 
   // Mass pull: fetch + merge each selected git repo in turn, then
   // summarise. A pull that starts a merge conflict is expected, not an
@@ -502,6 +503,33 @@ export default function Sidebar() {
       `Mass pull: ${parts.join(", ")}${
         problems.length ? ` (${problems.join(", ")})` : ""
       }`
+    );
+  };
+
+  // Fetch (no merge) — same selection rules as pull, lighter result.
+  const doFetchSelected = async (ids: string[]) => {
+    if (fetching) return;
+    const targets = repos.filter(
+      (r) => ids.includes(r.id) && (r.kind ?? "git") === "git"
+    );
+    if (targets.length === 0) {
+      showToast("No git repositories in the selection");
+      return;
+    }
+    setFetching(true);
+    let failed = 0;
+    for (const r of targets) {
+      try {
+        await git.fetch(r.path);
+      } catch {
+        failed++;
+      }
+    }
+    setFetching(false);
+    showToast(
+      failed === 0
+        ? `Fetched ${targets.length} repo${targets.length === 1 ? "" : "s"}`
+        : `Fetched — ${failed} failed`
     );
   };
 
@@ -1094,6 +1122,14 @@ export default function Sidebar() {
                 {pulling ? "Pulling…" : "Pull all"}
               </button>
               <button
+                className="selection-pull"
+                title="Fetch (no merge) every selected repository"
+                disabled={fetching}
+                onClick={() => void doFetchSelected([...selected])}
+              >
+                {fetching ? "Fetching…" : "Fetch all"}
+              </button>
+              <button
                 className="selection-clear"
                 title="Clear selection (Esc)"
                 onClick={() => setSelected(new Set())}
@@ -1200,6 +1236,21 @@ export default function Sidebar() {
               : selected.size > 1 && selected.has(ctxRepo.repo.id)
                 ? `Pull ${selected.size} selected`
                 : "Pull"}
+          </button>
+          <button
+            className="ctx-menu-item"
+            onClick={() => {
+              // Same selection rules as Pull: a multi-selection fetches
+              // every git repo in it, otherwise just this repo.
+              const targets =
+                selected.size > 1 && selected.has(ctxRepo.repo.id)
+                  ? [...selected]
+                  : [ctxRepo.repo.id];
+              setCtxRepo(null);
+              void doFetchSelected(targets);
+            }}
+          >
+            {fetching ? "Fetching…" : "Fetch"}
           </button>
           <button
             className="ctx-menu-item"
