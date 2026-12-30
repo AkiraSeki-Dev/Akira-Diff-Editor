@@ -24,6 +24,7 @@ mod git;
 mod github;
 mod jira;
 mod repos;
+mod spawn;
 mod svn;
 
 /// Minimal app metadata, used to verify IPC works end-to-end.

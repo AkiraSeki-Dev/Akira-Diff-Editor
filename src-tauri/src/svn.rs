@@ -1,5 +1,4 @@
 use serde::Serialize;
-use std::process::Command;
 
 use crate::git::{
     parse_unified_diff, resolve_in_repo, ChangedFile, Commit, CommitFile, DiffLine, RepoStatus,
@@ -16,9 +15,10 @@ fn arg(s: &str) -> String {
 }
 
 pub(crate) fn run_svn(cwd: &str, args: &[String]) -> Result<String, String> {
-    let out = Command::new("svn")
-        .args(args)
-        .current_dir(cwd)
+    let mut cmd = crate::spawn::new_command("svn");
+    cmd.args(args);
+    cmd.current_dir(cwd);
+    let out = cmd
         .output()
         .map_err(|e| format!("failed to run svn: {e}"))?;
     if !out.status.success() {

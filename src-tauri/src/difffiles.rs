@@ -1,6 +1,5 @@
 use serde::Serialize;
 use std::fs;
-use std::process::Command;
 
 /// Cap on the content of a single new file (a diff doesn't exist yet for
 /// unversioned files — we send the file itself, marked as new).
@@ -19,9 +18,10 @@ fn arg(s: &str) -> String {
 }
 
 fn run(cwd: &str, bin: &str, args: &[String]) -> Result<String, String> {
-    let out = Command::new(bin)
-        .args(args)
-        .current_dir(cwd)
+    let mut cmd = crate::spawn::new_command(bin);
+    cmd.args(args);
+    cmd.current_dir(cwd);
+    let out = cmd
         .output()
         .map_err(|e| format!("failed to run {bin}: {e}"))?;
     let stdout = String::from_utf8_lossy(&out.stdout).to_string();

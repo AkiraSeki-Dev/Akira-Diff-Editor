@@ -8,13 +8,13 @@
 use serde::Serialize;
 use std::io::{BufReader, Read};
 use std::path::{Component, Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use tauri::{AppHandle, Emitter};
 
 // ---------- helpers ----------
 
 fn run_git(repo: Option<&str>, args: &[String]) -> Result<String, String> {
-    let mut cmd = Command::new("git");
+    let mut cmd = crate::spawn::new_command("git");
     cmd.args(args);
     if let Some(dir) = repo {
         cmd.current_dir(dir);
@@ -40,7 +40,7 @@ fn run_git_stdin(
     stdin: &str,
 ) -> Result<String, String> {
     use std::io::Write;
-    let mut cmd = Command::new("git");
+    let mut cmd = crate::spawn::new_command("git");
     cmd.args(args);
     if let Some(dir) = repo {
         cmd.current_dir(dir);
@@ -100,7 +100,7 @@ fn run_git_progress(
     args: &[String],
     phase: &str,
 ) -> Result<String, String> {
-    let mut cmd = Command::new("git");
+    let mut cmd = crate::spawn::new_command("git");
     cmd.args(args);
     if let Some(dir) = repo {
         cmd.current_dir(dir);
@@ -178,7 +178,7 @@ fn run_git_progress(
 
 /// Like `run_git` but keeps stdout as raw bytes (for binary file content).
 fn run_git_bytes(repo: Option<&str>, args: &[String]) -> Result<Vec<u8>, String> {
-    let mut cmd = Command::new("git");
+    let mut cmd = crate::spawn::new_command("git");
     cmd.args(args);
     if let Some(dir) = repo {
         cmd.current_dir(dir);
@@ -197,9 +197,10 @@ fn run_git_bytes(repo: Option<&str>, args: &[String]) -> Result<Vec<u8>, String>
 
 /// `git diff --no-index` exits 1 when files differ — not an error.
 fn run_git_diff(repo: &str, args: &[String]) -> Result<String, String> {
-    let out = Command::new("git")
-        .args(args)
-        .current_dir(repo)
+    let mut cmd = crate::spawn::new_command("git");
+    cmd.args(args);
+    cmd.current_dir(repo);
+    let out = cmd
         .output()
         .map_err(|e| format!("failed to run git: {e}"))?;
     let stdout = String::from_utf8_lossy(&out.stdout).to_string();
@@ -272,7 +273,7 @@ pub(crate) fn open_url(url: String) -> Result<(), String> {
     if cfg!(target_os = "windows") {
         opener::open(&url).map_err(|e| e.to_string())
     } else {
-        Command::new("xdg-open")
+        crate::spawn::new_command("xdg-open")
             .arg(&url)
             .spawn()
             .map(|_| ())
@@ -520,11 +521,12 @@ pub(crate) async fn repo_delete_local(path: String) -> Result<String, String> {
         )
         .map(|t| t.trim() == p.to_str().unwrap_or(""))
         .unwrap_or(false);
-        let is_svn = Command::new("svn")
-            .current_dir(&p)
-            .arg("info")
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
+        let mut is_svn = crate::spawn::new_command("svn");
+        is_svn.current_dir(&p);
+        is_svn.arg("info");
+        is_svn.stdout(Stdio::null());
+        is_svn.stderr(Stdio::null());
+        let is_svn = is_svn
             .status()
             .map(|s| s.success())
             .unwrap_or(false);
@@ -1100,10 +1102,11 @@ fn diff_texts_sync(old_text: String, new_text: String) -> Result<Vec<DiffLine>, 
     std::fs::write(&a, old_text.as_bytes()).map_err(|e| e.to_string())?;
     std::fs::write(&b, new_text.as_bytes()).map_err(|e| e.to_string())?;
     // `--no-index` exits 1 when the files differ — that is the success case.
-    let out = Command::new("git")
-        .args(["diff", "--no-index", "--no-color", "--unified=3"])
-        .arg(&a)
-        .arg(&b)
+    let mut cmd = crate::spawn::new_command("git");
+    cmd.args(["diff", "--no-index", "--no-color", "--unified=3"]);
+    cmd.arg(&a);
+    cmd.arg(&b);
+    let out = cmd
         .output()
         .map_err(|e| format!("failed to run git: {e}"))?;
     let _ = std::fs::remove_file(&a);
@@ -1767,14 +1770,16 @@ fn git_save_credentials_sync(user: String, token: String) -> Result<(), String> 
     std::fs::write(&p, lines.join("\n") + "\n").map_err(|e| e.to_string())?;
 
     // Make sure the `store` helper is active globally.
-    let out = Command::new("git")
-        .args(["config", "--global", "--get-all", "credential.helper"])
+    let mut get_cmd = crate::spawn::new_command("git");
+    get_cmd.args(["config", "--global", "--get-all", "credential.helper"]);
+    let out = get_cmd
         .output()
         .map_err(|e| e.to_string())?;
     let current = String::from_utf8_lossy(&out.stdout);
     if !current.lines().any(|l| l.trim() == "store") {
-        let add = Command::new("git")
-            .args(["config", "--global", "--add", "credential.helper", "store"])
+        let mut add_cmd = crate::spawn::new_command("git");
+        add_cmd.args(["config", "--global", "--add", "credential.helper", "store"]);
+        let add = add_cmd
             .output()
             .map_err(|e| e.to_string())?;
         if !add.status.success() {
