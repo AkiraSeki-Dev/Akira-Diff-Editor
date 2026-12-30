@@ -140,6 +140,7 @@ export default function Sidebar() {
   const sidebarWidth = useAppStore((s) => s.sidebarWidth);
   const setSidebarWidth = useAppStore((s) => s.setSidebarWidth);
   const showToast = useAppStore((s) => s.showToast);
+  const setTab = useAppStore((s) => s.setTab);
   const dirtyRepos = useAppStore((s) => s.dirtyRepos);
   const setRepoDirty = useAppStore((s) => s.setRepoDirty);
   const cloningName = useAppStore((s) => s.cloningName);
@@ -169,6 +170,7 @@ export default function Sidebar() {
   const [newSubFolderFor, setNewSubFolderFor] = useState<string | null>(
     null
   );
+
   // Right-click on the empty sidebar area.
   const [ctxEmpty, setCtxEmpty] = useState<{ x: number; y: number } | null>(
     null
@@ -1224,6 +1226,21 @@ export default function Sidebar() {
             >
               Remove from folder
             </button>
+          )}
+          {ctxRepo.repo.kind === "svn" && (
+            <>
+              <div className="ctx-menu-sep" />
+              <button
+                className="ctx-menu-item"
+                onClick={() => {
+                  selectRepo(ctxRepo.repo.id);
+                  setTab("history");
+                  setCtxRepo(null);
+                }}
+              >
+                Show log
+              </button>
+            </>
           )}
           <div className="ctx-menu-sep" />
           <button

@@ -45,4 +45,32 @@ export const svn = {
     invoke<DiffLine[]>("svn_revision_file_diff", { repo, rev, path }),
   revisionFileContent: (repo: string, rev: string, path: string) =>
     invoke<string>("svn_revision_file_content", { repo, rev, path }),
+  /** svn cleanup — releases locks, finishes interrupted operations. */
+  cleanup: (repo: string) => invoke<void>("svn_cleanup", { repo }),
+  /** Revert the whole working copy (unversioned files left in place). */
+  revertAll: (repo: string) => invoke<void>("svn_revert_all", { repo }),
+  /** Resolve all conflicted items with --accept working; returns count. */
+  resolveAll: (repo: string) => invoke<number>("svn_resolve_all", { repo }),
+  /** The working copy's repository URL. */
+  repoUrl: (repo: string) => invoke<string>("svn_repo_url", { repo }),
+  /** Lock / unlock one item; returns svn's summary text. */
+  lock: (repo: string, path: string) =>
+    invoke<string>("svn_lock", { repo, path }),
+  unlock: (repo: string, path: string) =>
+    invoke<string>("svn_unlock", { repo, path }),
+  /** Clean export (no .svn) of the working copy to a folder. */
+  export: (repo: string, dest: string) =>
+    invoke<void>("svn_export", { repo, dest }),
+  /** Working-copy diff → .patch file. */
+  createPatch: (repo: string, dest: string) =>
+    invoke<void>("svn_create_patch", { repo, dest }),
+  /** Apply a patch file (svn merge); local until committed. */
+  applyPatch: (repo: string, file: string) =>
+    invoke<void>("svn_apply_patch", { repo, file }),
+  /** Point the WC at a new repository location. */
+  relocate: (repo: string, from: string, to: string) =>
+    invoke<void>("svn_relocate", { repo, from, to }),
+  /** Branch/tag from the WC's location into ^/branches|tags/<name>. */
+  branch: (repo: string, kind: string, name: string, message: string) =>
+    invoke<string>("svn_branch", { repo, kind, name, message }),
 };

@@ -548,6 +548,243 @@ fn svn_file_content_sync(
     }
 }
 
+/// `svn cleanup` — release locks and finish work left over from
+/// interrupted operations.
+#[tauri::command]
+pub(crate) async fn svn_cleanup(repo: String) -> Result<(), String> {
+    crate::git::block(move || svn_cleanup_sync(repo)).await
+}
+
+fn svn_cleanup_sync(repo: String) -> Result<(), String> {
+    run_svn(&repo, &[arg("cleanup")])?;
+    Ok(())
+}
+
+/// Revert the whole working copy (`svn revert -R`). Unversioned (`?`)
+/// items are left in place.
+#[tauri::command]
+pub(crate) async fn svn_revert_all(repo: String) -> Result<(), String> {
+    crate::git::block(move || svn_revert_all_sync(repo)).await
+}
+
+fn svn_revert_all_sync(repo: String) -> Result<(), String> {
+    run_svn(&repo, &[arg("revert"), arg("-R"), arg("--"), arg(".")])?;
+    Ok(())
+}
+
+/// Resolve every conflicted (`C`) item with `--accept working`.
+/// Returns the number of items resolved (0 = nothing conflicted).
+#[tauri::command]
+pub(crate) async fn svn_resolve_all(repo: String) -> Result<u32, String> {
+    crate::git::block(move || svn_resolve_all_sync(repo)).await
+}
+
+fn svn_resolve_all_sync(repo: String) -> Result<u32, String> {
+    let out = run_svn(&repo, &[arg("status")])?;
+    let mut n = 0u32;
+    for line in out.lines() {
+        if line.len() < 9 {
+            continue;
+        }
+        let b = line.as_bytes();
+        if b[0] != b'C' || b[6] != b' ' || b[7] != b' ' {
+            continue;
+        }
+        let path = line[8..].trim();
+        if path.is_empty() {
+            continue;
+        }
+        run_svn(
+            &repo,
+            &[
+                arg("resolve"),
+                arg("--accept"),
+                arg("working"),
+                arg("--"),
+                arg(path),
+            ],
+        )?;
+        n += 1;
+    }
+    Ok(n)
+}
+
+/// The working copy's repository URL.
+#[tauri::command]
+pub(crate) async fn svn_repo_url(repo: String) -> Result<String, String> {
+    crate::git::block(move || svn_repo_url_sync(repo)).await
+}
+
+fn svn_repo_url_sync(repo: String) -> Result<String, String> {
+    let out = run_svn(&repo, &[arg("info"), arg("--show-item"), arg("url")])?;
+    Ok(out.trim().to_string())
+}
+
+/// Take an exclusive lock on one item. Returns svn's summary text.
+#[tauri::command]
+pub(crate) async fn svn_lock(repo: String, path: String) -> Result<String, String> {
+    crate::git::block(move || svn_lock_sync(repo, path)).await
+}
+
+fn svn_lock_sync(repo: String, path: String) -> Result<String, String> {
+    let out = run_svn(
+        &repo,
+        &[
+            arg("lock"),
+            arg("--non-interactive"),
+            arg("--"),
+            arg(&path),
+        ],
+    )?;
+    Ok(out.trim().to_string())
+}
+
+/// Release the lock on one item. Returns svn's summary text.
+#[tauri::command]
+pub(crate) async fn svn_unlock(repo: String, path: String) -> Result<String, String> {
+    crate::git::block(move || svn_unlock_sync(repo, path)).await
+}
+
+fn svn_unlock_sync(repo: String, path: String) -> Result<String, String> {
+    let out = run_svn(
+        &repo,
+        &[
+            arg("unlock"),
+            arg("--non-interactive"),
+            arg("--"),
+            arg(&path),
+        ],
+    )?;
+    Ok(out.trim().to_string())
+}
+
+/// Export a clean copy (no .svn metadata) of the working copy to a
+/// destination folder.
+#[tauri::command]
+pub(crate) async fn svn_export(repo: String, dest: String) -> Result<(), String> {
+    crate::git::block(move || svn_export_sync(repo, dest)).await
+}
+
+fn svn_export_sync(repo: String, dest: String) -> Result<(), String> {
+    run_svn(
+        &repo,
+        &[
+            arg("export"),
+            arg("--force"),
+            arg("--non-interactive"),
+            arg(&repo),
+            arg(&dest),
+        ],
+    )?;
+    Ok(())
+}
+
+/// Working-copy diff, written to a .patch file.
+#[tauri::command]
+pub(crate) async fn svn_create_patch(repo: String, dest: String) -> Result<(), String> {
+    crate::git::block(move || svn_create_patch_sync(repo, dest)).await
+}
+
+fn svn_create_patch_sync(repo: String, dest: String) -> Result<(), String> {
+    let out = run_svn(&repo, &[arg("diff")])?;
+    std::fs::write(&dest, out).map_err(|e| format!("failed to write patch: {e}"))
+}
+
+/// Apply a patch file to the working copy (`svn merge <file>`).
+/// The result is local until committed.
+#[tauri::command]
+pub(crate) async fn svn_apply_patch(repo: String, file: String) -> Result<(), String> {
+    crate::git::block(move || svn_apply_patch_sync(repo, file)).await
+}
+
+fn svn_apply_patch_sync(repo: String, file: String) -> Result<(), String> {
+    run_svn(
+        &repo,
+        &[arg("merge"), arg("--non-interactive"), arg(&file)],
+    )?;
+    Ok(())
+}
+
+/// Point the working copy at a new repository location
+/// (`svn relocate old new`).
+#[tauri::command]
+pub(crate) async fn svn_relocate(
+    repo: String,
+    from: String,
+    to: String,
+) -> Result<(), String> {
+    crate::git::block(move || svn_relocate_sync(repo, from, to)).await
+}
+
+fn svn_relocate_sync(repo: String, from: String, to: String) -> Result<(), String> {
+    run_svn(
+        &repo,
+        &[
+            arg("relocate"),
+            arg("--non-interactive"),
+            arg(&from),
+            arg(&to),
+        ],
+    )?;
+    Ok(())
+}
+
+/// Branch or tag from the working copy's current repository location:
+/// a URL→URL `svn copy` into ^/branches/<name> or ^/tags/<name>,
+/// committed in one step. Returns the committed revision.
+#[tauri::command]
+pub(crate) async fn svn_branch(
+    repo: String,
+    kind: String,
+    name: String,
+    message: String,
+) -> Result<String, String> {
+    crate::git::block(move || svn_branch_sync(repo, kind, name, message)).await
+}
+
+fn svn_branch_sync(
+    repo: String,
+    kind: String,
+    name: String,
+    message: String,
+) -> Result<String, String> {
+    if name.trim().is_empty() {
+        return Err("name is empty".into());
+    }
+    if message.trim().is_empty() {
+        return Err("commit message is empty".into());
+    }
+    let sub = if kind == "tag" { "tags" } else { "branches" };
+    let src = run_svn(&repo, &[arg("info"), arg("--show-item"), arg("url")])?
+        .trim()
+        .to_string();
+    let root = run_svn(
+        &repo,
+        &[arg("info"), arg("--show-item"), arg("repos-root-url")],
+    )?
+    .trim()
+    .trim_end_matches('/')
+    .to_string();
+    let dst = format!("{root}/{sub}/{}", name.trim());
+    let out = run_svn(
+        &repo,
+        &[
+            arg("copy"),
+            arg("--non-interactive"),
+            arg(&src),
+            arg(&dst),
+            arg("--message"),
+            arg(&message),
+        ],
+    )?;
+    for line in out.lines().rev() {
+        if let Some(r) = line.trim().strip_prefix("Committed revision ") {
+            return Ok(r.trim().to_string());
+        }
+    }
+    Ok(String::new())
+}
+
 /// Write edited content back to the working copy (no commit — SVN has no
 /// staging).
 #[tauri::command]
