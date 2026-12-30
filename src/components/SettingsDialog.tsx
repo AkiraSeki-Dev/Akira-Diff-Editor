@@ -33,12 +33,18 @@ interface GitHubUser {
 /** AKIRA's registered GitHub OAuth App (public id, not a secret). */
 
 
-type SettingsTabId = "account" | "appearance" | "integrations" | "advanced";
+type SettingsTabId =
+  | "account"
+  | "appearance"
+  | "integrations"
+  | "updates"
+  | "advanced";
 
 const SETTINGS_TABS: { id: SettingsTabId; label: string }[] = [
   { id: "account", label: "Account" },
   { id: "appearance", label: "Appearance" },
   { id: "integrations", label: "Integrations" },
+  { id: "updates", label: "Updates" },
   { id: "advanced", label: "Advanced" },
 ];
 
@@ -76,6 +82,13 @@ function TabIcon({ id }: { id: SettingsTabId }) {
           <path d="M6 6V2.5M10 6V2.5" />
           <path d="M4.5 6h7v2.2a3.5 3.5 0 0 1-7 0z" />
           <path d="M8 11.7V14" />
+        </svg>
+      );
+    case "updates":
+      return (
+        <svg {...common}>
+          <path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9" />
+          <path d="M13.5 2.5V5h-2.5" />
         </svg>
       );
     case "advanced":
@@ -130,6 +143,7 @@ export default function SettingsDialog() {
             </>
           )}
           {tab === "integrations" && <AiTab />}
+          {tab === "updates" && <UpdatesTab />}
           {tab === "advanced" && <AdvancedTab />}
         </div>
       </div>
@@ -176,8 +190,6 @@ function AdvancedTab() {
           <span className="settings-hint-inline">(off = exit the app)</span>
         </span>
       </label>
-      <div className="settings-sub-title">Updates</div>
-      <UpdatesTab />
     </div>
   );
 }

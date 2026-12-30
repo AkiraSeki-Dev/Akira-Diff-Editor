@@ -214,7 +214,12 @@ interface AppState {
   setMark: (folder: string, mark: FolderMark | null) => void;
   settingsOpen: boolean;
   /** Which settings tab to show ("theme" is the legacy target → Appearance). */
-  settingsTab: "account" | "appearance" | "integrations" | "advanced";
+  settingsTab:
+    | "account"
+    | "appearance"
+    | "integrations"
+    | "updates"
+    | "advanced";
 
   signIn: (account: Account) => void;
   switchAccount: (id: string) => void;

@@ -152,12 +152,42 @@
   gap: 8px;
 }
 .sidebar-section-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   font-size: 11px;
   font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--color-text-tertiary);
   padding: 0 4px;
+}
+/* Sort-mode toggle next to the "Repositories" label. */
+.sort-toggle {
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: var(--color-text-tertiary);
+  background: none;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  padding: 1px 5px;
+  cursor: pointer;
+}
+.sort-toggle:hover {
+  color: var(--color-text-primary);
+  border-color: var(--color-text-tertiary);
+}
+.sort-toggle.active {
+  color: var(--color-accent);
+  border-color: var(--color-accent);
+}
+/* Free-mode drag: insertion line above/below the target folder header. */
+.repo-group-header.drop-edge-before {
+  box-shadow: 0 -2px 0 0 var(--color-accent);
+}
+.repo-group-header.drop-edge-after {
+  box-shadow: 0 2px 0 0 var(--color-accent);
 }
 
 .repo-list {

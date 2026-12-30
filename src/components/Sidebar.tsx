@@ -32,6 +32,8 @@ function loadCollapsed(): Record<string, boolean> {
 
 // Explicitly created folders (may be empty).
 const LS_FOLDERS = "akira:sbFolders";
+// Folder display order: "alpha" = A–Z by name, "free" = manual arrangement.
+const LS_SORT = "akira:folderSort";
 function loadFolders(): string[] {
   try {
     const raw = localStorage.getItem(LS_FOLDERS);
@@ -160,6 +162,9 @@ export default function Sidebar() {
     loadCollapsed
   );
   const [namedFolders, setNamedFolders] = useState<string[]>(loadFolders);
+  const [sortAlpha, setSortAlpha] = useState(
+    () => localStorage.getItem(LS_SORT) === "alpha"
+  );
   // Folder path waiting for a new subfolder name.
   const [newSubFolderFor, setNewSubFolderFor] = useState<string | null>(
     null
@@ -250,6 +255,41 @@ export default function Sidebar() {
       if (r.category === path || r.category?.startsWith(path + "/"))
         updateRepo(r.id, { category: refile(r.category) });
   };
+  // Reorder (free mode): place folder `path` immediately before/after
+  // folder `target`, adopting the target's parent.
+  const reorderFolder = (path: string, target: string, before: boolean) => {
+    if (path === target || target.startsWith(path + "/")) return;
+    const seg = path.slice(path.lastIndexOf("/") + 1);
+    const tParent = target.includes("/")
+      ? target.slice(0, target.lastIndexOf("/"))
+      : "";
+    const newPath = tParent ? `${tParent}/${seg}` : seg;
+    const refile = (p: string) =>
+      p === path ? newPath : newPath + p.slice(path.length);
+    setNamedFolders((prev) => {
+      const refilled = prev.map((f) =>
+        f === path || f.startsWith(path + "/") ? refile(f) : f
+      );
+      let moved = newPath;
+      const idx = refilled.indexOf(newPath);
+      if (idx !== -1) [moved] = refilled.splice(idx, 1);
+      const tIdx = refilled.indexOf(target);
+      if (tIdx === -1) return prev;
+      refilled.splice(before ? tIdx : tIdx + 1, 0, moved);
+      saveFolders(refilled);
+      return refilled;
+    });
+    if (newPath !== path)
+      for (const r of repos)
+        if (r.category === path || r.category?.startsWith(path + "/"))
+          updateRepo(r.id, { category: refile(r.category) });
+  };
+  // Insertion edge while dragging a folder in free mode: the target
+  // folder's path and which half of its header the cursor is on.
+  const [dropEdge, setDropEdge] = useState<{
+    path: string;
+    before: boolean;
+  } | null>(null);
   // Folder currently under a dragged repo ("" = the loose area).
   const [dropTarget, setDropTarget] = useState<string | null>(null);
 
@@ -305,6 +345,9 @@ export default function Sidebar() {
   const buildNodes = (node: TrieNode, prefix: string): FolderNode[] =>
     [...node.children.keys()]
       .sort((a, b) => {
+        // "alpha" mode sorts by folder name at every level; "free" keeps
+        // the manual (drag-arranged) order.
+        if (sortAlpha) return a.localeCompare(b);
         const pa = prefix ? `${prefix}/${a}` : a;
         const pb = prefix ? `${prefix}/${b}` : b;
         return (pathRank.get(pa) ?? 0) - (pathRank.get(pb) ?? 0);
@@ -419,14 +462,34 @@ export default function Sidebar() {
     return () => window.removeEventListener("keydown", onKey);
   }, [selected.size]);
 
-  const findDropTarget = (x: number, y: number): string | null => {
-    // "" = the loose area, null = outside the sidebar (cancel).
+  // Classify where a drop lands. "edge" = a folder drag over a folder
+  // header (insert before/after); "nest" = over a folder body (repos move
+  // in, folders nest); "loose" = the loose area; "none" = outside the
+  // sidebar (cancel). Reordering only applies in free mode.
+  const classifyDrop = (x: number, y: number, canReorder: boolean) => {
     const el = document.elementFromPoint(x, y);
-    if (!el) return null;
+    if (!el) return { kind: "none" as const };
+    const header = el.closest(".repo-group-header") as HTMLElement | null;
+    if (canReorder && header) {
+      const g = header.closest("[data-sb-group]") as HTMLElement | null;
+      const path = g?.dataset.sbGroup;
+      if (path) {
+        const r = header.getBoundingClientRect();
+        return {
+          kind: "edge" as const,
+          path,
+          before: y < r.top + r.height / 2,
+        };
+      }
+    }
     const g = el.closest("[data-sb-group]");
-    if (g) return (g as HTMLElement).dataset.sbGroup ?? null;
-    if (el.closest(".sidebar")) return "";
-    return null;
+    if (g)
+      return {
+        kind: "nest" as const,
+        path: (g as HTMLElement).dataset.sbGroup ?? "",
+      };
+    if (el.closest(".sidebar")) return { kind: "loose" as const };
+    return { kind: "none" as const };
   };
 
   // Shared by repo rows and folder headers. `id` is the repo id, or
@@ -445,6 +508,8 @@ export default function Sidebar() {
       (e.currentTarget as HTMLElement).closest(".sidebar")?.clientWidth ?? 240;
     let started = false;
     let lastTarget: string | null = null;
+    let lastEdge: string | null = null;
+    const canReorder = id.startsWith("folder:") && !sortAlpha;
     const onMove = (ev: PointerEvent) => {
       if (!started) {
         if (
@@ -454,10 +519,18 @@ export default function Sidebar() {
         started = true;
         suppressClick.current = true;
       }
-      const t = findDropTarget(ev.clientX, ev.clientY);
+      const d = classifyDrop(ev.clientX, ev.clientY, canReorder);
+      const t = d.kind === "nest" ? d.path : d.kind === "loose" ? "" : null;
       if (t !== lastTarget) {
         lastTarget = t;
         setDropTarget(t);
+      }
+      const edgeKey = d.kind === "edge" ? `${d.path}:${d.before}` : null;
+      if (edgeKey !== lastEdge) {
+        lastEdge = edgeKey;
+        setDropEdge(
+          d.kind === "edge" ? { path: d.path, before: d.before } : null
+        );
       }
       setDrag({
         id,
@@ -473,9 +546,13 @@ export default function Sidebar() {
       window.removeEventListener("pointerup", onUp);
       setDrag(null);
       setDropTarget(null);
+      setDropEdge(null);
       if (!started) return;
-      const t = findDropTarget(ev.clientX, ev.clientY);
-      if (t !== null) {
+      const d = classifyDrop(ev.clientX, ev.clientY, canReorder);
+      if (d.kind === "edge") {
+        reorderFolder(id.slice("folder:".length), d.path, d.before);
+      } else if (d.kind !== "none") {
+        const t = d.kind === "loose" ? "" : d.path;
         if (id.startsWith("folder:")) {
           moveFolder(id.slice("folder:".length), t);
         } else if (multi) {
@@ -665,9 +742,15 @@ export default function Sidebar() {
       }`}
     >
       <div
-        className="repo-group-header"
+        className={`repo-group-header${
+          dropEdge?.path === node.path
+            ? dropEdge.before
+              ? " drop-edge-before"
+              : " drop-edge-after"
+            : ""
+        }`}
         style={{ paddingLeft: 10 + depth * 12 }}
-        title="Collapse / expand · drag onto another folder to nest it inside"
+        title="Collapse / expand · drag the header to reorder · drop lower to nest inside"
         onPointerDown={(e) =>
           startDrag(e, "folder:" + node.path, `≡ ${node.name}`)
         }
@@ -810,7 +893,24 @@ export default function Sidebar() {
       </div>
 
       <div className="sidebar-section">
-        <div className="sidebar-section-label">Repositories</div>
+        <div className="sidebar-section-label">
+          <span>Repositories</span>
+          <button
+            className={`sort-toggle${sortAlpha ? " active" : ""}`}
+            title={
+              sortAlpha
+                ? "Sorted by name — click for free arrangement"
+                : "Free arrangement — click to sort by name"
+            }
+            onClick={() => {
+              const next = !sortAlpha;
+              setSortAlpha(next);
+              localStorage.setItem(LS_SORT, next ? "alpha" : "free");
+            }}
+          >
+            A–Z
+          </button>
+        </div>
         <div
           className={`repo-list${dropTarget === "" ? " dropping" : ""}`}
           onContextMenu={(e) => {
