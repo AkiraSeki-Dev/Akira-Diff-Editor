@@ -244,13 +244,13 @@
   letter-spacing: 0.05em;
   padding: 1px 6px;
   border-radius: 999px;
-  border: 0.5px solid var(--mark-rhs, var(--color-border));
-  color: var(--mark-rhs, var(--color-text-tertiary));
+  border: 0.5px solid var(--mark-rhs, #ff0707);
+  color: var(--mark-rhs, #ff0707);
   flex-shrink: 0;
 }
 .sb-folder-mark-bohemia {
-  color: var(--mark-bohemia, var(--color-accent));
-  border-color: var(--mark-bohemia, var(--color-accent));
+  color: var(--mark-bohemia, #3bfd00);
+  border-color: var(--mark-bohemia, #3bfd00);
 }
 .repo-group-caret {
   font-size: 9px;
